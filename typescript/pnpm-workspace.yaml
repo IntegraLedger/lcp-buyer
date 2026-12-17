@@ -1,0 +1,7 @@
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+strictDepBuilds: true
+
+minimumReleaseAgeExclude:
+  - '@integraledger/lcp-core@0.1.0'
+  - '@integraledger/lcp@0.10.0'

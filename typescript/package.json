@@ -1,0 +1,55 @@
+{
+  "name": "@integraledger/lcp-buyer",
+  "version": "0.1.0",
+  "description": "For developers of buyer agents: buy from sellers that use the Legal Context Protocol (LCP). Ask, read the agreement, accept it by its hash H, and know what happened.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IntegraLedger/lcp-buyer.git",
+    "directory": "typescript"
+  },
+  "homepage": "https://github.com/IntegraLedger/lcp-buyer/tree/main/typescript#readme",
+  "bugs": "https://github.com/IntegraLedger/lcp-buyer/issues",
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./x402": {
+      "types": "./dist/x402.d.ts",
+      "import": "./dist/x402.js",
+      "default": "./dist/x402.js"
+    },
+    "./folder": {
+      "types": "./dist/folder.d.ts",
+      "import": "./dist/folder.js",
+      "default": "./dist/folder.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node generate.mjs && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@integraledger/lcp": "0.10.0",
+    "@integraledger/lcp-core": "0.1.0",
+    "@x402/evm": "2.34.0",
+    "viem": "2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  }
+}

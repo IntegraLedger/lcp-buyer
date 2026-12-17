@@ -1,0 +1,72 @@
+import { decodeBase64, encodeBase64 } from "@integraledger/lcp-core";
+import type { StoredRequest } from "./types.js";
+
+export type Fetch = typeof globalThis.fetch;
+
+const MOST_REDIRECTS = 20;
+const ONLY_FOR_ONE_HOST = new Set(["authorization", "cookie", "proxy-authorization"]);
+
+/** A request in the form that is kept and sent again. Its body is read whole. */
+export async function storeRequest(input: string | URL | Request, init?: RequestInit): Promise<StoredRequest> {
+  const request = new Request(input, init);
+  const body = request.body === null ? null : encodeBase64(new Uint8Array(await request.arrayBuffer()));
+  return { method: request.method, url: request.url, headers: [...request.headers], body };
+}
+
+export function send(fetch: Fetch, request: StoredRequest, added: Record<string, string>, signal?: AbortSignal): Promise<Response> {
+  const headers = new Headers(request.headers);
+  for (const [name, value] of Object.entries(added)) headers.set(name, value);
+  return fetch(request.url, {
+    method: request.method,
+    headers,
+    redirect: "manual",
+    ...(request.body === null ? {} : { body: Uint8Array.from(decodeBase64(request.body)) }),
+    ...(signal === undefined ? {} : { signal }),
+  });
+}
+
+/**
+ * Sends a request with no payment, and follows redirects as a browser does. It gives back the answer and the request
+ * as it reached the address that answered, because the payment goes to that address with that request.
+ */
+export async function sendFollowing(fetch: Fetch, first: StoredRequest, signal?: AbortSignal): Promise<{ response: Response; request: StoredRequest }> {
+  let request = first;
+  for (let followed = 0; ; followed++) {
+    const response = await send(fetch, request, {}, signal);
+    const location = response.headers.get("location");
+    if (![301, 302, 303, 307, 308].includes(response.status) || location === null) return { response, request };
+    if (followed === MOST_REDIRECTS) throw new Error(`${first.url} redirected more than ${MOST_REDIRECTS} times`);
+    await response.body?.cancel();
+    const to = new URL(location, request.url);
+    const toGet =
+      (response.status === 303 && request.method !== "HEAD") || ((response.status === 301 || response.status === 302) && request.method === "POST");
+    const otherHost = to.origin !== new URL(request.url).origin;
+    request = {
+      method: toGet ? "GET" : request.method,
+      url: to.href,
+      headers: request.headers.filter(
+        ([name]) => !(otherHost && ONLY_FOR_ONE_HOST.has(name.toLowerCase())) && !(toGet && name.toLowerCase().startsWith("content-")),
+      ),
+      body: toGet ? null : request.body,
+    };
+  }
+}
+
+/** A body's bytes, or undefined as soon as there are more than `most`. */
+export async function readAtMost(response: Response, most: number): Promise<Uint8Array | undefined> {
+  if (response.body === null) return new Uint8Array();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
+    length += part.length;
+    if (length > most) return undefined;
+    parts.push(part);
+  }
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** What an error says, with what caused it: fetch puts the useful part in `cause`. */
+export function messageOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause === undefined ? error.message : `${error.message}: ${messageOf(error.cause)}`;
+}
