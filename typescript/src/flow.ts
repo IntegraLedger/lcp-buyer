@@ -242,7 +242,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
   function paid(purchase: Purchase, read: AnswerRead, response: Response | undefined, warning: string | undefined): Paid {
     const { record } = purchase;
     const { h } = record;
-    purchase.last = read.row;
+    // A purchase that settled stays settled: a later answer about a proof, or a lost connection, does not reopen it.
+    if (purchase.last !== "settled") purchase.last = read.row;
     if (read.offer !== undefined) purchase.record = { ...record, offer: read.offer };
     const { money } = TABLE.outcomes[read.row];
     const say = (text: string) => ({
