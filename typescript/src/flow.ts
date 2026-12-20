@@ -3,7 +3,7 @@
 import { decodeBase64, encodeBase64, readHashHex, writeHashHex } from "@integraledger/lcp-core";
 import { formatUnits } from "viem";
 import { LARGEST_AGREEMENT, agreementOf, fetchAgreement } from "./agreement.js";
-import { messageOf, send, sendFollowing, storeRequest, type Fetch } from "./http.js";
+import { messageOf, reasonInBody, send, sendFollowing, storeRequest, type Fetch } from "./http.js";
 import { PROOF_HEADER, makeProof } from "./proof.js";
 import type { AnswerRead, PaymentProtocol } from "./protocol.js";
 import { TABLE } from "./shared.js";
@@ -146,7 +146,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
     const protocol = Object.values(PROTOCOLS).find((one) => one.asksForPayment(response));
     if (protocol === undefined) {
       if (response.ok) return { ...say("no-payment-needed"), response };
-      return { ...say("declined"), reason: `the seller answered ${response.status}`, response };
+      const reason = (await reasonInBody(response.clone())) ?? `the seller answered ${response.status}`;
+      return { ...say("declined"), reason, response };
     }
     const read = protocol.readOffer(response);
     if (read.is === "no-agreement") return { ...say("no-agreement"), response };

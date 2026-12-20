@@ -16,7 +16,7 @@ import {
 import { buildTransferWithAuthorization, encodeSignedAct, readSignedAct } from "@integraledger/lcp/rails/evm";
 import { domainFromRequirements, payloadFromSignedAct, signedActFromPayload } from "@integraledger/lcp/pairings/x402-exact-evm";
 import { findDefaultAsset } from "@x402/evm";
-import { messageOf, readAtMost } from "./http.js";
+import { messageOf, reasonInBody } from "./http.js";
 import type { AnswerRead, OfferRead, PaymentProtocol } from "./protocol.js";
 import { TABLE } from "./shared.js";
 import type { Hex, Option, SignedPayment, Signer } from "./types.js";
@@ -24,7 +24,6 @@ import type { Hex, Option, SignedPayment, Signer } from "./types.js";
 const PAYMENT_RESPONSE = "PAYMENT-RESPONSE";
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-const LARGEST_REASON = 65_536;
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -149,14 +148,7 @@ async function reasonOf(response: Response, receipt: Json | undefined): Promise<
     await response.body?.cancel();
     return said;
   }
-  const body = await readAtMost(response, LARGEST_REASON);
-  if (body === undefined) return undefined;
-  try {
-    const read: unknown = JSON.parse(new TextDecoder().decode(body));
-    return isObject(read) ? (text(read["reason"]) ?? text(read["error"])) : undefined;
-  } catch {
-    return undefined;
-  }
+  return reasonInBody(response);
 }
 
 const WORDS = new Set<string>(["not-taken", "seller-refused", "still-working", "proof-needed", "stopped", "settled", "ended"]);

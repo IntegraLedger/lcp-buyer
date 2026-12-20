@@ -65,6 +65,22 @@ export async function readAtMost(response: Response, most: number): Promise<Uint
   return new Uint8Array(Buffer.concat(parts));
 }
 
+const LARGEST_REASON = 65_536;
+
+/** The reason in a JSON body, `reason` or else `error`, or undefined. It reads the body. */
+export async function reasonInBody(response: Response): Promise<string | undefined> {
+  const body = await readAtMost(response, LARGEST_REASON);
+  if (body === undefined) return undefined;
+  try {
+    const read: unknown = JSON.parse(new TextDecoder().decode(body));
+    if (typeof read !== "object" || read === null || Array.isArray(read)) return undefined;
+    const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+    return text((read as Record<string, unknown>)["reason"]) ?? text((read as Record<string, unknown>)["error"]);
+  } catch {
+    return undefined;
+  }
+}
+
 /** What an error says, with what caused it: fetch puts the useful part in `cause`. */
 export function messageOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
