@@ -4,7 +4,7 @@ Every release of `@integraledger/lcp-buyer`, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the version is 0.x, a minor release may remove or
 rename exports and change a function's arguments or answers; a patch release does not.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-21
 
 The first release.
 
