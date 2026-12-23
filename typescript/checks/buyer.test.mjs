@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { lcpBuyer, standing } from "@integraledger/lcp-buyer";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { SHORT, agreed, is, isBought, lose, meet, say } from "./meet.mjs";
+import { LIMIT, agreed, is, isBought, lose, meet, say, sendings, sleeping } from "./meet.mjs";
 import { NETWORK, TOKEN } from "./seller.mjs";
 
-describe("asking", { concurrency: true }, () => {
+describe("asking", { concurrency: true, timeout: LIMIT }, () => {
   const cases = [
     ["a seller that asks for nothing", "/free", {}, "no-payment-needed"],
     ["a seller that does not sell", "/closed", {}, "seller-declined"],
@@ -26,7 +26,7 @@ describe("asking", { concurrency: true }, () => {
   }
 });
 
-describe("paying on a public ledger", { concurrency: true }, () => {
+describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () => {
   for (const protocol of ["x402", "mpp"]) {
     const onLedger = { sells: "on-ledger" };
 
@@ -80,7 +80,7 @@ describe("paying on a public ledger", { concurrency: true }, () => {
     const { h } = await buyer.ask(`${seller.url}/x402`);
     is(await buyer.accept(h), "payment-not-accepted", "open", "not-taken");
     lost = true;
-    is(await buyer.continue(h, { wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await buyer.continue(h, sendings(1)), "still-working", undefined, "may-have-moved");
     assert.equal(standing(saved.at(-1)).money, "may-have-moved");
     const full = lcpBuyer({ ...settings, save: () => Promise.reject(new Error("the disk is full")) });
     [lost, seller.funded] = [false, true];
@@ -96,7 +96,7 @@ describe("paying on a public ledger", { concurrency: true }, () => {
     const told = await buyer.accept(h);
     assert.deepEqual([told.outcome, told.goods, await told.response.text()], ["bought", "here", "the report\n"]);
     held = 1;
-    const later = await buyer.continue(h, { wait: SHORT });
+    const later = await buyer.continue(h, sendings(1));
     assert.deepEqual([later.outcome, later.goods], ["bought", "not-ready"]);
     assert.match(later.next, /has not released the goods yet/);
   });
@@ -157,7 +157,7 @@ describe("paying on a public ledger", { concurrency: true }, () => {
   });
 });
 
-describe("paying by card", { concurrency: true }, () => {
+describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
   it("the first accept agrees and pays nothing, and the second pays the price it names", async (t) => {
     const { seller, buyer, count, saved } = await meet(t);
     const asked = await buyer.ask(`${seller.url}/mpp`);
@@ -181,6 +181,9 @@ describe("paying by card", { concurrency: true }, () => {
     const bought = await buyer.accept(asked.h, { pays: id });
     isBought(bought);
     assert.deepEqual([bought.reference, bought.paidIn, bought.agreedIn], ["charge-1", undefined, first.agreedIn]);
+    // The card's request has not ended, and what was taken can not be taken again.
+    assert.equal(bought.until, undefined);
+    assert.doesNotMatch(bought.next, /can still be used/);
     assert.deepEqual(count, { TransferWithAuthorization: 1, PayUnderAgreement: 1, CollectAgain: 0, card: 1 });
     // Saved when something was signed, and again when the seller has answered.
     const told = saved.map((record) => [record.change, record.sent.at(-1).does, record.sent.at(-1).word]);
@@ -251,7 +254,7 @@ describe("paying by card", { concurrency: true }, () => {
   it("the answer is lost, and the same thing asked for again: it is listed, and one is charged", async (t) => {
     const { seller, buyer, h, pay, count } = await agreed(t);
     seller.plan = ["lost"];
-    is(await pay({ wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await pay(sendings(1)), "still-working", undefined, "may-have-moved");
     const { unfinished } = await buyer.ask(`${seller.url}/mpp`);
     assert.deepEqual(unfinished, [{ h, outcome: "still-working", money: "may-have-moved" }]);
     isBought(await buyer.continue(h));
@@ -322,7 +325,7 @@ describe("paying by card", { concurrency: true }, () => {
   it("the program ends after the card was sent: continued from its record, with nothing signed again", async (t) => {
     const { seller, buyer, h, pay, saved, settings } = await agreed(t);
     seller.plan = ["lost"];
-    is(await pay({ wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await pay(sendings(1)), "still-working", undefined, "may-have-moved");
     const never = () => assert.fail("nothing is to be signed or paid again");
     const nothing = { ...settings, card: never, signer: { address: settings.signer.address, signTypedData: never } };
     const later = lcpBuyer(nothing);
@@ -351,13 +354,15 @@ describe("paying by card", { concurrency: true }, () => {
   it("the agreement alone, while the card is being charged: only the seller knows", async (t) => {
     const { seller, buyer, h, pay, saved, settings, count } = await agreed(t);
     seller.plan = ["slow", "slow", "slow"];
-    is(await pay({ wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await pay(sendings(1)), "still-working", undefined, "may-have-moved");
     const other = lcpBuyer(settings);
-    is(await other.accept(saved[0], { wait: SHORT }), "still-working", undefined, "may-have-moved");
-    const waiting = lcpBuyer(settings).accept(saved[0], { wait: { first: 0.3 } });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    is(await other.accept(saved[0], sendings(1)), "still-working", undefined, "may-have-moved");
+    const nap = sleeping();
+    const waiting = lcpBuyer(settings).accept(saved[0], nap.options);
+    await nap.asleep;
     seller.plan = [];
     isBought(await buyer.continue(h));
+    nap.wake();
     is(await waiting, "stopped", undefined, "may-have-moved");
     is(await other.accept(h), "stopped", undefined, "may-have-moved");
     assert.deepEqual([count.card, seller.charges], [1, 1]);

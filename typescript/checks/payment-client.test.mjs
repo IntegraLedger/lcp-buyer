@@ -9,7 +9,7 @@ import { PROOF_TYPES, UNDER_AGREEMENT_TYPES } from "@integraledger/lcp-buyer";
 import { Mppx, stripe, tempo } from "mppx/client";
 import { hashTypedData } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { agreed, asks, cardRequest, isBought, say } from "./meet.mjs";
+import { LIMIT, agreed, asks, cardRequest, isBought, say } from "./meet.mjs";
 import { TOKEN } from "./seller.mjs";
 
 const account = privateKeyToAccount(generatePrivateKey());
@@ -41,7 +41,7 @@ async function both(t, client, request, host) {
   return { alone, prices, pay };
 }
 
-describe("a stock payment client as `card`", { concurrency: true }, () => {
+describe("a stock payment client as `card`", { concurrency: true, timeout: LIMIT }, () => {
   it("pays the price that was named", async (t) => {
     const client = Mppx.create({ polyfill: false, methods: [byCard] });
     const { alone, pay } = await both(t, client, cardRequest(), "https://seller.example");

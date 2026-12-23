@@ -75,11 +75,13 @@ function everyRecord() {
   const open = [start];
   for (let record = open.pop(); record !== undefined; record = open.pop()) {
     for (const after of next(record)) {
-      steps.push([record, after]);
       const key = keyOf(after);
-      if (found.has(key)) continue;
-      found.set(key, after);
-      open.push(after);
+      if (!found.has(key)) {
+        found.set(key, after);
+        open.push(after);
+      }
+      // One record for all that say the same, so that each is judged once.
+      steps.push([record, found.get(key), after.change]);
     }
   }
   return { records: [...found.values()], steps };
@@ -90,8 +92,8 @@ describe("how a purchase stands", () => {
   const payments = ({ sent }) => sent.filter((one) => fateOf(one) !== undefined);
   const holds = (what, rule) =>
     it(what, () => {
-      for (const record of records)
-        assert.ok(rule(record, at(record)), JSON.stringify([record.sent, record.said, at(record)]));
+      const broken = records.find((record) => !rule(record, at(record)));
+      if (broken !== undefined) assert.fail(JSON.stringify([broken.sent, broken.said, at(broken)]));
     });
 
   it("there are many such records, with up to three things signed", () => {
@@ -173,7 +175,7 @@ describe("how a purchase stands", () => {
   });
 
   it("each change has a number one higher", () => {
-    for (const [before, after] of steps) assert.ok(after.change > before.change);
+    for (const [before, , change] of steps) assert.ok(change > before.change);
   });
 
   it("a signature that has ended can no longer be used", () => {

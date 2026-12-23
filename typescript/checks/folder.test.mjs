@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { lcpBuyer, standing } from "@integraledger/lcp-buyer";
 import { readFrom, saveTo } from "@integraledger/lcp-buyer/folder";
-import { SHORT, agreed, is, isBought, lose, meet, say } from "./meet.mjs";
+import { LIMIT, agreed, is, isBought, lose, meet, say, sendings } from "./meet.mjs";
 
 async function folder(t) {
   const made = await mkdtemp(join(tmpdir(), "lcp-buyer-"));
@@ -32,13 +32,13 @@ async function heldIn(path) {
 }
 const PAID = ["agrees: agreed", "pays-by-card: unanswered"];
 
-describe("records in a folder", { concurrency: true }, () => {
+describe("records in a folder", { concurrency: true, timeout: LIMIT }, () => {
   it("none yet, and what cannot be read beside what can", async (t) => {
     const path = await folder(t);
     assert.deepEqual(await readFrom(path), { records: [], unreadable: [] });
     const { h, seller, pay } = await agreed(t, { save: saveTo(path) });
     seller.plan = ["lost"];
-    is(await pay({ wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await pay(sendings(1)), "still-working", undefined, "may-have-moved");
     // A record of 0.1.0, one whose agreement was changed, and half a file. None of them stops the start.
     const whole = JSON.parse(await readFile(join(path, `${h}.json`), "utf8"));
     const bytes = Buffer.from("Another text\n").toString("base64");
@@ -56,11 +56,12 @@ describe("records in a folder", { concurrency: true }, () => {
   it("two writers at once: each writes, and the file is always whole", async (t) => {
     const path = await folder(t);
     const { seller, buyer } = await meet(t);
-    const save = saveTo(path);
+    // Two processes have each a `save` of their own.
+    const [one, two] = [saveTo(path), saveTo(path)];
     const { record: short } = await buyer.ask(`${seller.url}/mpp`);
     const long = { ...short, offer: "x".repeat(200_000) };
     for (let i = 0; i < 50; i++) {
-      await Promise.all([save(long), save(short)]);
+      await Promise.all([one(long), two(short)]);
       JSON.parse(await readFile(join(path, `${short.h}.json`), "utf8"));
     }
   });
@@ -100,7 +101,12 @@ describe("records in a folder", { concurrency: true }, () => {
       const { seller, buyer, h, pays, settings, count } = await agreed(t, { save: saveTo(path) });
       const [record] = (await readFrom(path)).records;
       seller.plan = ["lost"];
-      is(await lcpBuyer(settings).accept(record, { pays, wait: SHORT }), "still-working", undefined, "may-have-moved");
+      is(
+        await lcpBuyer(settings).accept(record, { pays, ...sendings(1) }),
+        "still-working",
+        undefined,
+        "may-have-moved",
+      );
       assert.deepEqual(await heldIn(path), PAID);
       await assert.rejects(buyer[look](h), /something signed for this purchase that this record does not know/);
       assert.deepEqual(await heldIn(path), PAID);
@@ -117,13 +123,13 @@ describe("records in a folder", { concurrency: true }, () => {
       const answers = ({ pays }) => (lost && pays ? lose() : undefined);
       const { seller, buyer, settings, sent, count } = await meet(t, { save: saveTo(path), answers });
       const { h } = await buyer.ask(`${seller.url}/mpp`);
-      is(await buyer.accept(h, { wait: SHORT }), "still-working", undefined, "not-moved");
+      is(await buyer.accept(h, sendings(1)), "still-working", undefined, "not-moved");
       lost = false;
       const worker = await startAgain(settings, path);
       is(worker.told[0], "agreed", "open", "not-moved");
       seller.plan = ["lost"];
       const pays = worker.told[0].prices[0].id;
-      is(await worker.buyer.accept(h, { pays, wait: SHORT }), "still-working", undefined, "may-have-moved");
+      is(await worker.buyer.accept(h, { pays, ...sendings(1) }), "still-working", undefined, "may-have-moved");
       const before = sent.length;
       await assert.rejects(buyer[look](h), /something signed for this purchase that this record does not know/);
       assert.deepEqual([sent.length, await heldIn(path)], [before, PAID]);
@@ -136,7 +142,7 @@ describe("records in a folder", { concurrency: true }, () => {
     const path = await folder(t);
     const { seller, buyer, h, pays, settings } = await agreed(t, { save: saveTo(path) });
     const job = JSON.stringify({ record: buyer.record(h), pays });
-    const work = ({ record, pays }) => lcpBuyer(settings).accept(record, { pays, wait: SHORT });
+    const work = ({ record, pays }) => lcpBuyer(settings).accept(record, { pays, ...sendings(1) });
     seller.plan = ["lost"];
     is(await work(JSON.parse(job)), "still-working", undefined, "may-have-moved");
     await assert.rejects(work(JSON.parse(job)), /something signed for this purchase that this record does not know/);
@@ -187,7 +193,7 @@ describe("records in a folder", { concurrency: true }, () => {
     is(await refused.pay(), "payment-not-accepted", "open", "not-taken");
     isBought(await done.pay());
     lost.seller.plan = ["lost"];
-    is(await lost.pay({ wait: SHORT }), "still-working", undefined, "may-have-moved");
+    is(await lost.pay(sendings(1)), "still-working", undefined, "may-have-moved");
     const poor = await meet(t, { save: saveTo(path), seller: { sells: "on-ledger", funded: false } });
     const { h } = await poor.buyer.ask(`${poor.seller.url}/x402`);
     is(await poor.buyer.accept(h), "payment-not-accepted", "open", "not-taken");

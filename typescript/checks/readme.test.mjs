@@ -8,6 +8,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { generatePrivateKey } from "viem/accounts";
+import { LIMIT } from "./meet.mjs";
 import { openSeller } from "./seller.mjs";
 
 const run = promisify(execFile);
@@ -30,7 +31,7 @@ async function meet(t, sells) {
   return Object.assign(seller, { key: generatePrivateKey(), folder: await mkdtemp(join(folder, "cwd-")) });
 }
 
-describe("the README's samples", { concurrency: true }, () => {
+describe("the README's samples", { concurrency: true, timeout: LIMIT }, () => {
   before(async () => {
     // Inside the package, so that a sample finds it by its name.
     folder = await mkdtemp(join(own, ".readme-"));

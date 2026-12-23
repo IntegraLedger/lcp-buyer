@@ -37,7 +37,9 @@ export async function meet(t, { seller: selling, answers, ...options } = {}) {
     const pays = headers.has("PAYMENT-SIGNATURE") || (headers.get("authorization") ?? "").startsWith("Payment ");
     const call = { url: String(url), headers, byCard, pays, agreement: String(url).includes("/agreements/") };
     sent.push(call);
-    return (await answers?.({ ...call, go: () => fetch(url, init), seller })) ?? fetch(url, init);
+    // An answer made here comes no sooner than one from a network could: a call that never stops asking does not stop the clock.
+    await new Promise((resolve) => setImmediate(resolve));
+    return (await answers?.({ ...call, go: (to = url) => fetch(to, init), seller })) ?? fetch(url, init);
   };
   const saved = [];
   const settings = {
@@ -45,7 +47,7 @@ export async function meet(t, { seller: selling, answers, ...options } = {}) {
     card,
     allowHttp: true,
     fetch: fetching,
-    wait: { total: 5, first: 0.02, most: 0.1 },
+    wait: { total: 600, first: 0.02, most: 0.1 },
     save: (one) => void saved.push(one),
     ...options,
   };
@@ -65,8 +67,42 @@ export async function agreed(t, options) {
 export const is = ({ outcome, offer, money }, ...expected) => assert.deepEqual([outcome, offer, money], expected);
 export const isBought = (told) => is(told, "bought", undefined, "moved");
 
-/** A wait that is soon over: one sending, and a second that does not come. */
-export const SHORT = { total: 0.25, first: 5 };
+/** No check hangs for longer than this, in milliseconds. It is a limit for a fault, and nothing is measured by it. */
+export const LIMIT = Number(process.env.CHECK_LIMIT ?? 120_000);
+
+// A call waits before it sends again. The checks go by that event and by no time, so that a busy machine changes nothing: each such
+// wait has a length of its own, which no other timer has, and is known by it.
+const waits = new Map();
+const setReal = globalThis.setTimeout;
+globalThis.setTimeout = (run, ms, ...more) => waits.get(ms)?.(run) ?? setReal(run, ms, ...more);
+function waitKnownBy(begun) {
+  const first = 100_000 + waits.size;
+  waits.set(first * 1000, begun);
+  return { total: 1_000_000, first, most: first };
+}
+
+/** Options for a call that sends so many times, one after the other, and is ended when it would wait to send once more. */
+export function sendings(most) {
+  const stop = new AbortController();
+  let sent = 0;
+  const wait = waitKnownBy((run) => {
+    if (++sent < most) return setReal(run, 0);
+    queueMicrotask(() => stop.abort(new Error("enough was sent")));
+    return setReal(() => {}, 0);
+  });
+  return { wait, signal: stop.signal };
+}
+
+/** Options for a call that has sent once, and sends again when it is woken. */
+export function sleeping() {
+  const [asleep, woken] = [Promise.withResolvers(), Promise.withResolvers()];
+  const wait = waitKnownBy((run) => {
+    asleep.resolve();
+    void woken.promise.then(run);
+    return setReal(() => {}, 0);
+  });
+  return { options: { wait }, asleep: asleep.promise, wake: woken.resolve };
+}
 
 /** An answer in a word of `LCP-Outcome`. */
 export const say = (word, status = 402, body = {}, headers = {}) =>
