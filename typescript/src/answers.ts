@@ -1,45 +1,37 @@
-// What a seller's answer to a payment says of the sale.
+// What a seller's answer to something that was sent says of it.
 import { writeHashHex } from "@integraledger/lcp-core";
 import { readAsks } from "./card.js";
-import { jsonInBody, reasonIn, textIn } from "./http.js";
+import { given, jsonInBody, reasonIn, textIn } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
 import { TABLE } from "./shared.js";
-import type { Asks, Row } from "./types.js";
-
-/** The rows of the shared table that an answer to a payment can say, each by its word in `LCP-Outcome`. */
-const ROWS = [
-  "agreed",
-  "not-taken",
-  "seller-refused",
-  "still-working",
-  "off-chain",
-  "proof-needed",
-  "stopped",
-  "settled",
-  "ended",
-] as const satisfies Row[];
-export type AnswerRow = (typeof ROWS)[number];
+import type { Bought, Json, Price, PurchaseRecord, Sent, Word } from "./types.js";
 
 export interface Answer {
-  row: AnswerRow;
+  word: Word;
   reason?: string;
-  /** What the seller names: the agreement's transaction in the row `agreed`, and otherwise the payment. */
-  transaction?: string;
+  /** The seller's name for what was sent: a transaction, or a card's payment. */
+  reference?: string;
   network?: string;
-  goods?: "here" | "gone" | "not-ready";
-  /** What the seller asks for, in the row `agreed`. */
-  asks?: Asks;
+  goods?: Bought["goods"];
+  /** What the seller asks for under the agreement, when it says that this stands. */
+  asks?: PurchaseRecord["asks"];
+  prices?: Price[];
   /** The seller's offer for the same H, when the answer brings it again. */
-  offer?: unknown;
+  offer?: Json;
 }
 
-const given = <T extends object>(values: T): { [K in keyof T]?: NonNullable<T[K]> } =>
-  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as never;
+const isWord = (word: string): word is Word => Object.hasOwn(TABLE.payment, word);
+
+function goodsIn({ status }: Response): Bought["goods"] {
+  if (status === 410) return "gone";
+  if (status === 503) return "not-ready";
+  return status < 400 ? "here" : "not-given";
+}
 
 /**
- * A seller that sends `LCP-Outcome` says the sale's state plainly. For one that does not, the protocol's own receipt is
- * read, and whatever is not plain is `still-working`. A refusal is plain only for a payment sent exactly once: to one sent
- * again, the first may be the reason for it.
+ * A seller that sends `LCP-Outcome` says plainly how the sale stands. For one that does not, the protocol's own receipt is
+ * read, and whatever is not plain is `still-working`. There a refusal is plain only when every earlier sending was
+ * answered: otherwise the first may be the reason for it.
  *
  * It reads the body, but for the two answers whose body is the seller's own: what was bought, and the seller's refusal.
  */
@@ -47,35 +39,40 @@ export async function readAnswer(
   protocol: PaymentProtocol,
   response: Response,
   h: string,
-  sentOnce: boolean,
+  { does, inHand }: Sent,
+  signal?: AbortSignal,
 ): Promise<Answer> {
-  const word = response.headers.get(TABLE.header);
-  const { payment, transaction, network, reason } = protocol.readReceipt(response);
-  if (word === "seller-refused") return { row: word };
-  if (word === "settled" || (word === null && payment === "taken")) {
-    const goods =
-      word === null ? "here" : response.status === 410 ? "gone" : response.status === 503 ? "not-ready" : "here";
-    return { row: "settled", goods, ...given({ transaction, network }) };
-  }
+  const said = response.headers.get(TABLE.header);
+  const { payment, reference, network, reason: written } = protocol.readReceipt(response);
+  const agrees = does === "agrees" && response.status >= 400;
+  const word: Word | undefined =
+    said !== null ? (isWord(said) ? said : undefined) : payment !== "taken" ? undefined : agrees ? "agreed" : "settled";
+  if (word === "settled") return { word, goods: goodsIn(response), ...given({ reference, network }) };
 
-  const body = await jsonInBody(response);
-  const said = reason ?? reasonIn(body);
-  if (word === "agreed") {
-    const agreement = transaction ?? textIn(body["agreement"]);
-    return { row: word, asks: readAsks(response), ...given({ reason: said, transaction: agreement, network }) };
+  const body = await jsonInBody(word === "seller-refused" ? response.clone() : response, signal);
+  const reason = written ?? reasonIn(body);
+  // Said of a payment, `agreed` asks for no other one: the first is not refused.
+  if (word === "agreed" && does !== "pays") {
+    return {
+      word,
+      ...readAsks(response),
+      ...given({
+        reason,
+        reference: does === "agrees" ? (reference ?? textIn(body["agreement"])) : undefined,
+        network,
+      }),
+    };
   }
   const read = protocol.readOffer(response);
   const offer = read.is === "offer" && writeHashHex(read.h) === h ? read.offer : undefined;
-  if (word !== null) {
-    const row = ROWS.find((one) => one === word);
-    if (row !== undefined) return { row, ...given({ reason: said, offer }) };
+  if (word !== undefined) return { word, ...given({ reason, offer }) };
+  if (said !== null) {
     return {
-      row: "still-working",
-      reason: `the seller's ${TABLE.header} is a word this package does not know: ${word}`,
+      word: "still-working",
+      reason: `the seller's ${TABLE.header} is a word this package does not know: ${said}`,
     };
   }
-  if (payment === "refused" && sentOnce) {
-    return { row: offer === undefined ? "ended" : "not-taken", ...given({ reason: said, offer }) };
-  }
-  return { row: "still-working", reason: said ?? `the seller answered ${response.status}` };
+  if (payment === "refused" && !inHand)
+    return { word: offer === undefined ? "ended" : "not-taken", ...given({ reason, offer }) };
+  return { word: "still-working", reason: reason ?? `the seller answered ${response.status}` };
 }

@@ -10,20 +10,23 @@ importers:
     dependencies:
       '@integraledger/lcp':
         specifier: 0.10.0
-        version: 0.10.0(typescript@7.0.2)(zod@4.6.7)
+        version: 0.10.0(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)
       '@integraledger/lcp-core':
         specifier: 0.1.0
         version: 0.1.0
       '@x402/evm':
         specifier: 2.34.0
-        version: 2.34.0(typescript@7.0.2)
+        version: 2.34.0(mppx@0.23.8)(typescript@7.0.2)
       viem:
         specifier: 2.58.13
-        version: 2.58.13(typescript@7.0.2)(zod@4.6.7)
+        version: 2.58.13(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      mppx:
+        specifier: 0.23.8
+        version: 0.23.8(@x402/core@2.34.0)(@x402/evm@2.34.0)(typescript@7.0.2)(viem@2.58.13)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -213,6 +216,57 @@ packages:
     peerDependencies:
       ws: '*'
 
+  mppx@0.23.8:
+    resolution: {integrity: sha512-zeZXRrdk7AnyCwwS2z71ZDo2O4ujSdQD4fZyBFsOrrlpyPCSIOXUcXDG057/X8seA/PL8rgrfyPCPQ3wU+RpLQ==}
+    hasBin: true
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '>=1.25.0'
+      '@stripe/agent-identity': '>=0.3.0'
+      '@x402/core': '>=2.22.0'
+      '@x402/evm': '>=2.22.0'
+      '@x402/express': '>=2.22.0'
+      '@x402/hono': '>=2.22.0'
+      '@x402/mcp': '>=2.22.0'
+      '@x402/next': '>=2.22.0'
+      elysia: '>=1.2.0'
+      express: '>=5'
+      hono: '>=4.12.25'
+      next: '>=16.2.6'
+      viem: '>=2.57.19'
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+      '@stripe/agent-identity':
+        optional: true
+      '@x402/core':
+        optional: true
+      '@x402/evm':
+        optional: true
+      '@x402/express':
+        optional: true
+      '@x402/hono':
+        optional: true
+      '@x402/mcp':
+        optional: true
+      '@x402/next':
+        optional: true
+      elysia:
+        optional: true
+      express:
+        optional: true
+      hono:
+        optional: true
+      next:
+        optional: true
+
+  ox@0.14.65:
+    resolution: {integrity: sha512-K7oj+jvEP4Gf78ZOYuWAWzKEX/g5z7p6ukj84gdbFnezmFSt6SpprEp9tH5tymXsywSqRdeqk+8JL4+9o0Schw==}
+    peerDependencies:
+      typescript: '>=5.4.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   ox@0.16.4:
     resolution: {integrity: sha512-zqQ1ZM3uAe5oJwvkc14e+0++HU4gZwc2svTEqsHxVuBSlF9PQBVc6dIvukac0CaeB7SPaOwjDtmMAO5igq8gPw==}
     peerDependencies:
@@ -223,6 +277,10 @@ packages:
         optional: true
       typescript:
         optional: true
+
+  structured-headers@2.1.1:
+    resolution: {integrity: sha512-Ub9mpW7mtzUC7yM7Vrl+CwvHvXa4WhKWROUM9YKmkOsI55dMSg2rhiA7Q5vwRixQk1ndQ2m8YiM6YhO+GJn9LQ==}
+    engines: {node: '>=18', npm: '>=6'}
 
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
@@ -264,10 +322,10 @@ snapshots:
 
   '@integraledger/lcp-core@0.1.0': {}
 
-  '@integraledger/lcp@0.10.0(typescript@7.0.2)(zod@4.6.7)':
+  '@integraledger/lcp@0.10.0(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)':
     dependencies:
       '@integraledger/lcp-core': 0.1.0
-      viem: 2.58.13(typescript@7.0.2)(zod@4.6.7)
+      viem: 2.58.13(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)
     transitivePeerDependencies:
       - bufferutil
       - fastslhdsa
@@ -369,10 +427,10 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@x402/evm@2.34.0(typescript@7.0.2)':
+  '@x402/evm@2.34.0(mppx@0.23.8)(typescript@7.0.2)':
     dependencies:
       '@x402/core': 2.34.0
-      viem: 2.58.13(typescript@7.0.2)(zod@4.6.7)
+      viem: 2.58.13(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - bufferutil
@@ -392,6 +450,33 @@ snapshots:
     dependencies:
       ws: 8.23.1
 
+  mppx@0.23.8(@x402/core@2.34.0)(@x402/evm@2.34.0)(typescript@7.0.2)(viem@2.58.13):
+    dependencies:
+      ox: 0.14.65(typescript@7.0.2)(zod@4.6.7)
+      structured-headers: 2.1.1
+      viem: 2.58.13(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7)
+      zod: 4.6.7
+    optionalDependencies:
+      '@x402/core': 2.34.0
+      '@x402/evm': 2.34.0(mppx@0.23.8)(typescript@7.0.2)
+    transitivePeerDependencies:
+      - typescript
+
+  ox@0.14.65(typescript@7.0.2)(zod@4.6.7):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.1
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.2.3(typescript@7.0.2)(zod@4.6.7)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 7.0.2
+    transitivePeerDependencies:
+      - zod
+
   ox@0.16.4(typescript@7.0.2)(zod@4.6.7):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
@@ -407,6 +492,8 @@ snapshots:
       typescript: 7.0.2
     transitivePeerDependencies:
       - zod
+
+  structured-headers@2.1.1: {}
 
   typescript@7.0.2:
     optionalDependencies:
@@ -433,7 +520,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  viem@2.58.13(typescript@7.0.2)(zod@4.6.7):
+  viem@2.58.13(mppx@0.23.8)(typescript@7.0.2)(zod@4.6.7):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
@@ -444,6 +531,7 @@ snapshots:
       ox: 0.16.4(typescript@7.0.2)(zod@4.6.7)
       ws: 8.23.1
     optionalDependencies:
+      mppx: 0.23.8(@x402/core@2.34.0)(@x402/evm@2.34.0)(typescript@7.0.2)(viem@2.58.13)
       typescript: 7.0.2
     transitivePeerDependencies:
       - bufferutil

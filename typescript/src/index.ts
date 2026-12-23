@@ -1,12 +1,14 @@
 export { lcpBuyer, type AcceptOptions, type Buyer, type BuyerOptions, type ContinueOptions } from "./buyer.js";
-export { WAIT, type Wait } from "./sending.js";
+export type { Card } from "./card.js";
+export { WAIT, type Wait } from "./end.js";
 export { TABLE, rules } from "./shared.js";
+export { standing, type Standing, type StandingOptions } from "./standing.js";
 export type * from "./types.js";
 
 // Each step on its own, for a flow of your own.
 export { LARGEST_AGREEMENT, fetchAgreement, type FetchAgreementOptions, type FetchedAgreement } from "./agreement.js";
-export { readAnswer, type Answer, type AnswerRow } from "./answers.js";
-export { payByCard, readAsks, type Card } from "./card.js";
+export { readAnswer, type Answer } from "./answers.js";
+export { payByCard, readAsks } from "./card.js";
 export { mpp } from "./mpp.js";
 export { readOffered, type Offered } from "./offers.js";
 export type { OfferRead, PaymentProtocol, Receipt } from "./protocol.js";

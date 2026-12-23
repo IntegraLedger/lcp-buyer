@@ -1,6 +1,7 @@
 import type { TABLE } from "./shared.js";
 
 export type Hex = `0x${string}`;
+export type Json = Record<string, unknown>;
 
 /** The buyer's own signer: it signs EIP-712 typed data, and the package never sees a key. A viem account is one. */
 export interface Signer {
@@ -9,13 +10,14 @@ export interface Signer {
   signTypedData(typedData: any): Promise<Hex>;
 }
 
-/** A row of the table the package shares with the seller's side. */
-export type Row = keyof typeof TABLE.outcomes;
-export type Addition = keyof typeof TABLE.additions;
+/** What a seller can say of a sale, in the header `LCP-Outcome`. */
+export type Word = keyof typeof TABLE.payment;
+/** A sentence that `next` is put together from. */
+export type Sentence = keyof typeof TABLE.sentences;
 
 /**
- * What is known of the money. `not-moved`: nothing that moves money was signed. `not-taken`: the seller says it did not
- * take the payment. `may-have-moved`: not known. `moved`: the seller says the sale settled.
+ * What is known of the money. `not-moved`: nothing that moves money was sent. `not-taken`: the seller says that it did not
+ * take what was sent. `may-have-moved`: not known. `moved`: the seller says that it was paid, and nothing said later undoes it.
  */
 export type Money = "not-moved" | "not-taken" | "may-have-moved" | "moved";
 
@@ -28,54 +30,42 @@ export interface Agreement {
   text?: string;
 }
 
-/** One way to pay on a public ledger, of those the seller offers. */
-export interface Option {
-  network: string;
-  asset: string;
-  /** In the token's smallest unit. */
+/** One way to pay that a seller asks for, on a public ledger or by card. All of it is the seller's text but `id` and `text`. */
+export interface Price {
+  /** Names it, for `pays`: a hash of the seller's whole request, but for what changes each time it is asked. */
+  id: string;
+  /** In the smallest unit of the token or the currency: `500` and `usd` are 5.00 US dollars. */
   amount: string;
-  payTo: string;
+  /** The token's address, or the currency. */
+  currency: string;
+  /** The amount in words, such as `0.01 USDC`. Only for a token x402 itself lists: a seller's name for a token proves nothing. */
+  text?: string;
+  /** Whom it pays: the account on the ledger, or the seller's name at its processor. */
+  to?: string;
+  /** The ledger it stands on. */
+  network?: string;
+  /** The payment method, by MPP's name for it, such as `stripe`. */
+  method?: string;
+  /** `charge` for one payment. Anything else, such as `subscription`, is explained by `request`. */
+  intent: string;
+  /** How long a signature for it can be used, in seconds. Nothing is signed for longer than was shown. */
+  seconds?: number;
   /** It pays nothing and makes the agreement alone. The seller asks for its payment once the agreement stands. */
   agreesOnly: boolean;
+  /** The header that carries the payment. */
+  header: string;
+  /** The seller's whole request, as it wrote it. */
+  request: Json;
 }
 
-/** Which of the seller's ways to pay to use. */
+/** Which of a seller's prices this buyer pays. */
 export interface Preference {
   /** The networks allowed, most wanted first. Every network, in the seller's order, when absent. */
   networks?: string[];
   /** The tokens allowed, most wanted first. Every token when absent. */
   tokens?: string[];
-  /** Chooses one of the usable options, or none. It is asked after `networks` and `tokens` have been applied. */
-  choose?: (options: Option[]) => Option | undefined;
-}
-
-export interface Price {
-  /** In the token's smallest unit. */
-  amount: string;
-  /** The token, as the network names it. */
-  asset: string;
-  network: string;
-  /** Only for a token x402 itself lists on that network: the seller's own name for a token proves nothing. */
-  currency?: string;
-  /** The amount in that currency, such as `0.01 USDC`. */
-  text?: string;
-}
-
-/** What a seller asks for once an agreement stands, as it writes it: `500` and `usd` are 5.00 US dollars. */
-export interface CardPrice {
-  /** In the currency's smallest unit. */
-  amount: string;
-  currency: string;
-  /** The payment method, by MPP's name for it, such as `stripe`. */
-  method: string;
-}
-
-/** A seller's request for its payment once an agreement stands: MPP's challenges, as one header holds them. */
-export interface Asks {
-  challenges: string;
-  prices: CardPrice[];
-  /** When the first of them ends, in UTC. */
-  until?: string;
+  /** Chooses the price that `ask` shows first, or none. It is given what `networks` and `tokens` allow. */
+  choose?: (prices: Price[]) => Price | undefined;
 }
 
 /** A transaction on a public ledger, as the seller names it. */
@@ -93,25 +83,45 @@ export interface StoredRequest {
   body: string | null;
 }
 
-/** Something signed and ready to be sent, or sent already: the headers that present it. */
+/** Something signed: the headers that present it. */
 export interface Signed {
-  /** What it does: pays on a public ledger, makes the agreement alone, or pays by card under an agreement. */
-  does: "pays" | "agrees" | "pays-by-card";
+  /** It makes the agreement alone, pays on a public ledger, or pays by card under an agreement. */
+  does: "agrees" | "pays" | "pays-by-card";
+  price: Price;
   headers: Record<string, string>;
+  signer: string;
   /** When it stops being usable, in UTC. */
   until: string;
-  signer: string;
-  /** On a public ledger: the network and the token it stands on. */
+}
+
+/** Something signed and sent, and what became of it. Facts alone. */
+export interface Sent extends Signed {
+  /** Its last sending has had no answer. It is so from the moment it is saved, for a program can end in between. */
+  unanswered: boolean;
+  /** Once so, always so: a sending had no answer, or the seller said that it had the payment in hand. */
+  inHand: boolean;
+  /** The seller's last word on it. `settled` is never written over. */
+  word?: Word;
+  /** The seller's name for it: a transaction, or a card's payment. */
+  reference?: string;
+  /** The network of the transaction. */
   network?: string;
-  asset?: string;
+  /**
+   * Of an agreement alone: the seller's word on a payment under it that this record does not hold, such as one that another
+   * process made. It begins when the seller says `off-chain`, and ends with `settled` or `not-taken`.
+   */
+  elsewhere?: Word;
 }
 
 /**
- * One purchase, as plain JSON: the request, the agreement, the offer, and what has been signed. It can be kept anywhere
- * and given back to `accept` or `continue`. It holds the request's own headers, so keep it private.
+ * One purchase, as plain JSON: what was asked and offered, everything that was signed, and what the seller said. It can be
+ * kept anywhere and given back to `accept` or `continue`. **It is as good as the goods:** it holds the request's own headers,
+ * and whoever has the record of a card's payment can collect what was bought.
  */
 export interface PurchaseRecord {
-  version: 1;
+  version: 2;
+  /** One more at each change. Of two records in which as much was signed, the higher is the later. */
+  change: number;
   protocol: string;
   h: string;
   /** What was asked for, before any redirect. */
@@ -119,31 +129,36 @@ export interface PurchaseRecord {
   /** The request as it reached the address that answered. */
   request: StoredRequest;
   agreement: { url: string; bytes: string };
-  /** The seller's offer in its protocol's own form, and the way to pay that was taken. */
+  /** The seller's offer in its protocol's own form. */
   offer: unknown;
-  option: Option;
-  /** What was signed last. */
-  signed?: Signed;
-  /** Once the seller has said that the agreement stands: what made it, where it is, and what the seller asks for. */
-  agreed?: { signed: Signed; asks: Asks; agreedIn?: Landed };
+  /** The price that `ask` showed first, which `accept` takes when it names none. */
+  price: string;
+  /** What the seller asks for now, as it was shown last. */
+  prices: Price[];
+  /** Everything signed for this agreement, in order. Nothing is taken out. */
+  sent: Sent[];
+  /** The seller's last word on the sale, and its reason. */
+  said?: { word: Word; reason?: string };
+  /** What the seller asks for under an agreement that stands: MPP's challenges as one header holds them, and their end. */
+  asks?: { challenges: string; until?: string };
 }
 
 export interface Unfinished {
   h: string;
-  outcome: "still-working" | "stopped";
-  until: string;
+  outcome: Accepted["outcome"];
+  money: Money;
 }
 
 interface Told {
   money: Money;
   /** What can be done now, in the package's own words. */
   next: string;
-  /** What the seller's side said. It is the seller's text. */
+  /** What the seller said, or why there was no answer. It is not the package's text. */
   reason?: string;
 }
 
 interface FromAsk extends Told {
-  /** Earlier purchases of the same thing (method, address and body) that are in hand or stopped. */
+  /** Earlier purchases of the same thing (method, address and body) that have begun and are not over. */
   unfinished: Unfinished[];
 }
 export interface NoPaymentNeeded extends FromAsk {
@@ -159,19 +174,6 @@ export interface AskDeclined extends FromAsk {
   outcome: "seller-declined";
   response: Response;
 }
-export interface AgreementOffered extends FromAsk {
-  outcome: "agreement-offered";
-  offer: "open";
-  h: string;
-  agreement: Agreement;
-  price: Price;
-  /** The seller's account the payment goes to. */
-  payTo: string;
-  /** The address that answered, which after a redirect is not the one asked. */
-  answeredBy: string;
-  /** This purchase as plain JSON, for an agent that accepts it from another process. */
-  record: PurchaseRecord;
-}
 export interface HashMismatch extends FromAsk {
   outcome: "hash-mismatch";
   h: string;
@@ -186,30 +188,50 @@ export interface CannotPay extends FromAsk {
   outcome: "cannot-pay";
   reason: string;
 }
+
+interface OfAgreement extends Told {
+  h: string;
+  agreement: Agreement;
+}
+interface Offered extends OfAgreement {
+  outcome: "agreement-offered";
+  offer: "open";
+  /** The ways to pay that this buyer can take. `accept` takes the first when it names none. */
+  prices: Price[];
+}
+export interface AgreementOffered extends Offered, FromAsk {
+  /** The first of `prices`. */
+  price: Price;
+  /** The address that answered, which after a redirect is not the one asked. */
+  answeredBy: string;
+  /** This purchase as plain JSON, for an agent that accepts it from another process. */
+  record: PurchaseRecord;
+}
 /** What `ask` gives. */
 export type Asked =
   NoPaymentNeeded | NoAgreement | AskDeclined | AgreementOffered | HashMismatch | AgreementUnavailable | CannotPay;
 
-interface FromAccept extends Told {
-  h: string;
-  agreement: Agreement;
-  /** When what was signed last stops being usable, in UTC. */
-  until: string;
+interface FromAccept extends OfAgreement {
+  /** Until when something signed and not taken can still be used, in UTC. */
+  until?: string;
   /** Where the agreement stands, once it was made before the payment. */
   agreedIn?: Landed;
+  /** Why `save` did not keep the seller's answer. The purchase goes on without. */
+  unsaved?: string;
 }
+export interface NotSigned extends FromAccept, Offered {}
 export interface Agreed extends FromAccept {
   outcome: "agreed";
   offer: "open";
-  /** What the seller asks for now, one for each way to pay. Empty when it asks for nothing here. */
-  prices: CardPrice[];
+  /** What the seller asks for now. Empty when it asks for nothing that can be read here. */
+  prices: Price[];
 }
 export interface Bought extends FromAccept {
   outcome: "bought";
-  /** `here`: the goods are `response`. `gone`: the seller no longer keeps them. `not-ready`: not released yet. */
-  goods: "here" | "gone" | "not-ready";
-  /** The seller's answer as it came. A redirect is not followed. */
-  response: Response;
+  /** `here`: they are `response`. `gone`: no longer kept. `not-ready`: not released yet. `not-given`: `reason` says why. */
+  goods: "here" | "gone" | "not-ready" | "not-given";
+  /** The seller's answer as it came, when there was one. A redirect is not followed. */
+  response?: Response;
   /** Where a payment on a public ledger stands. */
   paidIn?: Landed;
   /** The seller's name for a payment that no public ledger shows. */
@@ -219,11 +241,13 @@ export interface PaymentNotAccepted extends FromAccept {
   outcome: "payment-not-accepted";
   /** `open`: the same agreement can be accepted again. `ended`: ask again for a new one. */
   offer: "open" | "ended";
+  prices: Price[];
 }
 export interface PaymentDeclined extends FromAccept {
   outcome: "seller-declined";
   offer: "open";
-  response: Response;
+  prices: Price[];
+  response?: Response;
 }
 export interface StillWorking extends FromAccept {
   outcome: "still-working";
@@ -232,4 +256,4 @@ export interface Stopped extends FromAccept {
   outcome: "stopped";
 }
 /** What `accept` and `continue` give. */
-export type Accepted = Agreed | Bought | PaymentNotAccepted | PaymentDeclined | StillWorking | Stopped;
+export type Accepted = NotSigned | Agreed | Bought | PaymentNotAccepted | PaymentDeclined | StillWorking | Stopped;

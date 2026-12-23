@@ -11,7 +11,8 @@ the AI that runs the agent.
 |---|---|---|
 | TypeScript | `@integraledger/lcp-buyer` | [`typescript/`](./typescript) |
 
-**Start with the [TypeScript README](./typescript/README.md).**
+**Start with the [TypeScript README](./typescript/README.md).** Sellers: [what the package reads and
+sends](./SELLERS.md).
 
 [`shared/`](./shared) holds what every language's package is made from: the table of outcomes, with the words an AI is
 given for each, and the rules.

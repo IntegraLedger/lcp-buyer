@@ -1,7 +1,7 @@
-// A seller's 402, read in every protocol this package pays by, and the one way to pay that is taken from it.
+// A seller's 402, read in every protocol this package pays by, and the prices in it that this buyer pays.
 import { mpp } from "./mpp.js";
 import type { PaymentProtocol } from "./protocol.js";
-import type { Option, Preference } from "./types.js";
+import type { Json, Preference, Price, PurchaseRecord, Sent } from "./types.js";
 import { x402 } from "./x402.js";
 
 const PROTOCOLS: PaymentProtocol[] = [x402, mpp];
@@ -12,35 +12,41 @@ export function protocolNamed(name: string): PaymentProtocol {
   return found;
 }
 
+/** The protocol that something was sent in. What a seller asks for under an agreement, it asks for in MPP. */
+export const protocolOf = ({ protocol }: PurchaseRecord, { does }: Sent): PaymentProtocol =>
+  does === "pays-by-card" ? mpp : protocolNamed(protocol);
+
 /**
- * The option a preference takes: of the networks and tokens it allows the most wanted first, and then the one it
- * chooses. An option that pays comes before one that only agrees.
+ * The prices that a preference allows, most wanted first: by network, and then by token. One that pays comes before one that
+ * only agrees. The one it chooses, if it chooses, is put first; when it chooses none there is none.
  */
-export function prefer(options: Option[], { networks, tokens, choose }: Preference): Option | undefined {
+export function wanted(prices: Price[], { networks, tokens, choose }: Preference): Price[] {
   const lower = tokens?.map((token) => token.toLowerCase());
   const place = (list: string[] | undefined, value: string) => (list === undefined ? 0 : list.indexOf(value));
-  const allowed = options
-    .map((option) => ({
-      option,
-      network: place(networks, option.network),
-      token: place(lower, option.asset.toLowerCase()),
+  const allowed = prices
+    .map((price) => ({
+      price,
+      network: place(networks, price.network ?? ""),
+      token: place(lower, price.currency.toLowerCase()),
     }))
     .filter(({ network, token }) => network >= 0 && token >= 0)
     .sort(
-      (a, b) => Number(a.option.agreesOnly) - Number(b.option.agreesOnly) || a.network - b.network || a.token - b.token,
+      (a, b) => Number(a.price.agreesOnly) - Number(b.price.agreesOnly) || a.network - b.network || a.token - b.token,
     )
-    .map(({ option }) => option);
-  if (choose === undefined || allowed.length === 0) return allowed[0];
-  return choose(allowed);
+    .map(({ price }) => price);
+  if (choose === undefined || allowed.length === 0) return allowed;
+  const chosen = choose(allowed)?.id;
+  const [first, others] = [allowed.filter(({ id }) => id === chosen), allowed.filter(({ id }) => id !== chosen)];
+  return first.length === 0 ? [] : [...first, ...others];
 }
 
 export type Offered =
   | { is: "no-agreement" }
   | { is: "broken"; reason: string }
   | { is: "cannot-pay"; reason: string }
-  | { is: "offer"; protocol: PaymentProtocol; h: Uint8Array; legalContextUrl: string; offer: unknown; option: Option };
+  | { is: "offer"; protocol: PaymentProtocol; h: Uint8Array; legalContextUrl: string; offer: Json; prices: Price[] };
 
-/** Reads a seller's request for payment, and takes the first way to pay that the preference allows. */
+/** Reads a seller's request for payment, by the first protocol that has a price this buyer pays. */
 export function readOffered(response: Response, preference: Preference): Offered {
   const reasons: string[] = [];
   let broken: string | undefined;
@@ -49,11 +55,11 @@ export function readOffered(response: Response, preference: Preference): Offered
     if (read.is === "broken") broken ??= read.reason;
     if (read.is === "not-for-us") reasons.push(read.reason);
     if (read.is !== "offer") continue;
-    const { usable, unusable } = protocol.options(read.offer);
-    const option = prefer(usable, preference);
-    if (option !== undefined) return { ...read, protocol, option };
-    for (const { network, asset } of usable) reasons.push(`${asset} on ${network} is not what this agent uses`);
-    reasons.push(...unusable);
+    const { payable, unpayable } = protocol.prices(read.offer);
+    const prices = wanted(payable, preference);
+    if (prices.length > 0) return { ...read, protocol, prices };
+    for (const { network, currency } of payable) reasons.push(`${currency} on ${network} is not what this agent uses`);
+    reasons.push(...unpayable);
   }
   if (reasons.length > 0) return { is: "cannot-pay", reason: reasons.join("; ") };
   return broken === undefined ? { is: "no-agreement" } : { is: "broken", reason: broken };

@@ -9,20 +9,26 @@ Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the c
 
 ### Added
 
-- **Buying by card,** under an agreement that is made first. `accept` agrees and gives the prices, and a second `accept` pays,
-  by the new option `card`. The key that signed the agreement signs H together with the payment.
+- **Buying by card,** under an agreement that is made first. `accept` agrees and gives the prices, and a second `accept` names
+  one and pays it, by the new option `card`. The key that signed the agreement signs H together with the payment.
 - **MPP:** the `evm` method's `charge`, beside x402's `exact`.
+- **Every price a buyer can take is in `prices`,** with the seller's whole request, and an `id` that `accept` takes as `pays`.
+- `standing(record)`: how a purchase stands, from its record alone.
 - The outcome `agreed`, and the words `agreed` and `off-chain` of `LCP-Outcome`.
-- `agreedIn`, `paidIn` and `reference`, which say where the agreement and the payment stand.
+- `agreedIn`, `paidIn` and `reference`, which say where the agreement and the payment stand; and `goods: "not-given"`.
 - `signUnderAgreement`, `digestOfCredential` and `digestOfName`, for a seller or a flow of your own.
-- `pnpm run check`: every outcome, against a stand-in seller.
+- `SELLERS.md`, and `pnpm run check`.
 
 ### Changed
 
-- `accept` after a refusal signs only for the amount that was shown.
-- `bought` gives `paidIn` in place of `transaction` and `network`.
+- `save` is given the record after each answer too, and not only when something was signed.
+- `readFrom` gives `{ records, unreadable }`, and holds nothing when there is no folder yet.
+- `accept` and `continue` take no `networks`, `tokens` or `choose` of their own: name the price in `pays`.
+- `price` has `currency`, `to` and `seconds`; `asset` and `payTo` are gone.
+- `bought` gives `paidIn` in place of `transaction` and `network`, and stays `bought` whatever the seller says later.
+- `ask` has an end, as the other calls do, and never replaces a purchase that has begun.
 - The steps of each protocol are `x402` and `mpp`, from the package's root, in place of `@integraledger/lcp-buyer/x402`.
-- A purchase's record has another form. One made by 0.1.0 cannot be continued.
+- A purchase's record has another form. One made by 0.1.0 cannot be continued, and is refused with an error that says so.
 
 ## [0.1.0] - 2026-12-21
 

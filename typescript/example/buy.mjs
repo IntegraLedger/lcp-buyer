@@ -2,7 +2,7 @@
 //
 //   BUY_URL=https://seller.example/report BUYER_KEY_FILE=./buyer.key node buy.mjs      asks, and shows the agreement
 //   … ACCEPT=yes node buy.mjs                                  accepts: pays on the ledger, or agrees where a card pays
-//   … ACCEPT=yes CARD=pm_… TOKEN_URL=https://… PAY_UP_TO=500 node buy.mjs       and pays by card, up to 5.00 of anything
+//   … ACCEPT=yes CARD=pm_… TOKEN_URL=https://… PAY_UP_TO=500 node buy.mjs       and pays by card, up to 5.00 US dollars
 //   BUYER_KEY_FILE=… CONTINUE=0x<H> node buy.mjs                                continues a purchase after a crash
 //
 // The key file holds a test account's private key. To pay on the ledger the account needs the token the seller asks for;
@@ -34,11 +34,11 @@ const buyer = lcpBuyer({
 
 async function show({ response, agreement, record, ...said }) {
   console.log(JSON.stringify(said, null, 2));
-  if (said.outcome === "bought" && said.goods === "here") console.log(`--- the goods ---\n${await response.text()}`);
+  if (said.goods === "here") console.log(`--- the goods ---\n${await response.text()}`);
 }
 
 if (CONTINUE) {
-  const record = (await readFrom(folder)).find(({ h }) => h === CONTINUE);
+  const record = (await readFrom(folder)).records.find(({ h }) => h === CONTINUE);
   if (record === undefined) throw new Error(`no purchase with the H ${CONTINUE} is in ${folder}/`);
   await show(await buyer.continue(record));
 } else {
@@ -52,10 +52,12 @@ if (CONTINUE) {
     await show(result);
 
     // And here once more, for the price that the seller asks for under the agreement.
-    const pays =
-      result.outcome === "agreed" && CARD && result.prices.every(({ amount }) => Number(amount) <= Number(PAY_UP_TO));
-    if (pays) {
-      result = await buyer.accept(asked.h);
+    const price = result.prices?.find(
+      ({ intent, currency, amount }) =>
+        intent === "charge" && currency === "usd" && Number(amount) <= Number(PAY_UP_TO),
+    );
+    if (result.outcome === "agreed" && CARD && price !== undefined) {
+      result = await buyer.accept(asked.h, { pays: price.id });
       await show(result);
     }
   }

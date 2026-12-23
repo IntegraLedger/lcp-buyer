@@ -1,31 +1,54 @@
 {
   "header": "LCP-Outcome",
-  "outcomes": {
-    "declined": { "word": "declined", "outcome": "seller-declined", "money": "not-moved", "next": "The seller did not sell. Read the reason. You can ask again later." },
-    "offered": { "outcome": "agreement-offered", "offer": "open", "money": "not-moved", "next": "Read the agreement and the price. Accepting this agreement, named by its H, signs a payment and binds the buyer to it. Accept it or leave it." },
-    "agreed": { "word": "agreed", "outcome": "agreed", "offer": "open", "money": "not-moved", "next": "The agreement is made, and binds the buyer. Nothing has been paid. The prices are what the seller asks for now: compare them with the agreement. Accept the same agreement again to pay, or leave it." },
-    "not-taken": { "word": "not-taken", "outcome": "payment-not-accepted", "offer": "open", "money": "not-taken", "next": "The payment was not taken, and the offer is still open. Read the reason. You can accept the same agreement again, which cannot pay twice, or leave it." },
-    "seller-refused": { "word": "seller-refused", "outcome": "seller-declined", "offer": "open", "money": "not-taken", "next": "The seller's own server refused, and the payment was not taken. The offer is still open: you can accept the same agreement again, which cannot pay twice, or leave it." },
-    "still-working": { "word": "still-working", "outcome": "still-working", "money": "may-have-moved", "next": "This purchase is not finished, and the money may have moved. Continue this purchase. Asking again starts a new purchase, which can pay twice. If it does not finish, contact the seller and give it H." },
-    "off-chain": { "word": "off-chain", "outcome": "still-working", "money": "may-have-moved", "next": "The seller has the payment in hand, and no public ledger shows it: only the seller can say what became of it. Continue this purchase. If it does not finish, contact the seller and give it H." },
-    "proof-needed": { "word": "proof-needed", "outcome": "still-working", "money": "may-have-moved", "next": "The seller did not accept the proof that you hold the key that signed this payment. Check this machine's clock and that the signer is the one that paid, then continue this purchase. Asking again can pay twice." },
-    "stopped": { "word": "stopped", "outcome": "stopped", "money": "may-have-moved", "next": "The payment has stopped at the seller, and the money may have moved. Contact the seller and give it H. You can continue this purchase later. Paying again can pay twice." },
-    "settled": { "word": "settled", "outcome": "bought", "money": "moved", "next": "The purchase is done. Use the goods, and keep the agreement and H." },
-    "ended": { "word": "ended", "outcome": "payment-not-accepted", "offer": "ended", "money": "not-taken", "next": "This sale has ended without this payment. To buy, ask again: it is a new agreement and a new decision." },
-
-    "no-payment-needed": { "outcome": "no-payment-needed", "money": "not-moved", "next": "The seller answered without asking for a payment. Use the answer." },
-    "no-agreement": { "outcome": "no-agreement", "money": "not-moved", "next": "This seller asks for a payment and offers no agreement, so nothing was paid. Follow your developer's rule for such a seller." },
-    "hash-mismatch": { "outcome": "hash-mismatch", "money": "not-moved", "next": "The agreement at the seller's link is not the one its H names. Do not buy, and tell the owner of this agent." },
-    "agreement-unavailable": { "outcome": "agreement-unavailable", "money": "not-moved", "next": "The seller's agreement could not be read, so there is nothing to accept. You can ask again later, or tell your developer the reason." },
-    "cannot-pay": { "outcome": "cannot-pay", "money": "not-moved", "next": "The seller offers an agreement, but takes no form of payment that this agent can make. Tell your developer the reason." }
+  "payment": {
+    "settled": { "ledger": "taken", "card": "taken", "card-once-in-hand": "taken" },
+    "not-taken": { "ledger": "refused", "card": "refused", "card-once-in-hand": "refused" },
+    "seller-refused": { "ledger": "refused", "card": "refused", "card-once-in-hand": "in-doubt" },
+    "ended": { "ledger": "refused", "card": "refused", "card-once-in-hand": "in-doubt" },
+    "declined": { "ledger": "refused", "card": "refused", "card-once-in-hand": "in-doubt" },
+    "agreed": { "ledger": "in-doubt", "card": "refused", "card-once-in-hand": "in-doubt" },
+    "still-working": { "ledger": "in-doubt", "card": "in-doubt", "card-once-in-hand": "in-doubt" },
+    "off-chain": { "ledger": "in-doubt", "card": "in-doubt", "card-once-in-hand": "in-doubt" },
+    "proof-needed": { "ledger": "in-doubt", "card": "in-doubt", "card-once-in-hand": "in-doubt" },
+    "stopped": { "ledger": "in-doubt", "card": "in-doubt", "card-once-in-hand": "in-doubt" }
   },
-  "additions": {
-    "goods-gone": "The purchase is paid, and the seller no longer keeps the goods. Contact the seller and give it H.",
-    "goods-not-ready": "The purchase is paid, and the seller has not released the goods yet. Continue this purchase to collect them.",
-    "agreement-first": "This signs the agreement alone. What you will owe is in the agreement: the seller asks for it next, and you see the price before you pay.",
-    "no-price": "The agreement is made, and binds the buyer. Nothing has been paid, and the seller has not asked for a payment here. Contact the seller and give it H. Asking again makes another agreement.",
-    "no-card": "The agreement is made, and binds the buyer. Nothing has been paid. The prices are what the seller asks for now, and this agent has no way to pay them: tell your developer that `card` is not set.",
-    "by-card": "No public ledger shows this payment: that it is not taken twice is the seller's to keep.",
-    "payer-changed": "An earlier payment for this agreement, from another account, network or token, can still be used until its signature expires. If both are taken, this agreement is paid twice."
+  "sale": {
+    "settled": { "outcome": "bought" },
+    "not-taken": { "outcome": "payment-not-accepted", "offer": "open" },
+    "seller-refused": { "outcome": "seller-declined", "offer": "open" },
+    "ended": { "outcome": "payment-not-accepted", "offer": "ended" },
+    "declined": { "outcome": "payment-not-accepted", "offer": "ended" },
+    "agreed": { "outcome": "agreed", "offer": "open" },
+    "still-working": { "outcome": "still-working" },
+    "off-chain": { "outcome": "still-working" },
+    "proof-needed": { "outcome": "still-working" },
+    "stopped": { "outcome": "stopped" }
+  },
+  "sentences": {
+    "agreement-offered": "Read the agreement and the price. Accepting this agreement, named by its H, signs it and binds the buyer. Accept it or leave it.",
+    "agreement-first": "Accepting pays nothing yet: the price is in the agreement, and the seller asks for it next.",
+    "agreed": "The agreement is made, and binds the buyer. Compare the prices with the agreement. To pay one, accept again and name its id in `pays`. Or leave it.",
+    "nothing-asked": "The agreement is made, and binds the buyer. The seller's answer asks for no payment that can be read here. Contact the seller and give it H. Asking again makes another agreement.",
+    "no-card": "This agent has no way to pay: tell your developer that `card` is not set.",
+    "open": "The offer is still open. Read the reason. Accept again, or leave it.",
+    "price-changed": "The offer is still open, and what it asks for has changed. To take a price, accept again and name its id in `pays`. Or leave it.",
+    "still-owed": "The agreement stands, and the payment is still owed. Read the reason. To pay, accept again and name a price's id in `pays`. Or leave it.",
+    "ended": "This sale has ended. To buy, ask again: it is a new agreement and a new decision.",
+    "still-working": "This purchase is not finished. Continue it. If it does not finish, contact the seller and give it H.",
+    "stopped": "This purchase has stopped at the seller. Contact the seller and give it H. You can continue it later.",
+    "bought": "The purchase is done. Use the goods, and keep the agreement and H.",
+    "goods-gone": "The purchase is done, and the seller no longer keeps the goods. Contact the seller and give it H.",
+    "goods-not-ready": "The purchase is done, and the seller has not released the goods yet. Continue it to collect them.",
+    "goods-not-given": "The purchase is done, and the goods did not come with this answer. Read the reason. Continue it to collect them.",
+    "may-have-moved": "The money may have moved: asking again, or paying another way, can pay twice.",
+    "still-usable": "What you signed can still be used until {until}: buying again, or paying another way, before then can pay twice.",
+    "login-replaced": "Your request has a login of its own in `Authorization`, and the payment would go in its place.",
+
+    "no-payment-needed": "The seller answered without asking for a payment. Use the answer.",
+    "seller-declined": "The seller did not sell. Read the reason. You can ask again later.",
+    "no-agreement": "This seller asks for a payment and offers no agreement, so nothing was paid. Follow your developer's rule for such a seller.",
+    "hash-mismatch": "The agreement at the seller's link is not the one its H names. Do not buy, and tell the owner of this agent.",
+    "agreement-unavailable": "The seller's agreement could not be read, so there is nothing to accept. Ask again later, or tell your developer the reason.",
+    "cannot-pay": "The seller offers an agreement, but takes no payment that this agent can make. Tell your developer the reason."
   }
 }

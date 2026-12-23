@@ -13,10 +13,10 @@ import {
   type PaymentRequired,
   type PaymentRequirements,
 } from "@integraledger/lcp/protocols/x402";
-import { signAct, whyNot } from "./eip3009.js";
-import { isObject, jsonIn, messageOf, textIn, type Json } from "./http.js";
+import { nameOf, signAct, textOf, whyNot } from "./eip3009.js";
+import { given, isObject, jsonIn, messageOf, textIn } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
-import type { Option } from "./types.js";
+import type { Json, Price } from "./types.js";
 
 const PAYMENT_RESPONSE = "PAYMENT-RESPONSE";
 
@@ -30,46 +30,38 @@ function hasLegalContext(offer: Json): boolean {
   });
 }
 
-/** Why a requirement cannot be paid here, or undefined when it can. */
-function whyNotRequirement(requirement: PaymentRequirements): string | undefined {
+const offerOf = (offer: unknown) => offer as PaymentRequired;
+
+/** Reads one of the seller's requirements as a price, or gives why it cannot be paid here. */
+function priceOf(requirement: PaymentRequirements): Price | string {
+  const { network, asset: currency, amount, payTo: to, maxTimeoutSeconds: seconds, extra } = requirement;
   try {
     domainFromRequirements(requirement);
   } catch (error) {
     return messageOf(error);
   }
-  const { maxTimeoutSeconds, asset, extra } = requirement;
-  if (!Number.isSafeInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) {
-    return `maxTimeoutSeconds is not a whole number of seconds: ${maxTimeoutSeconds}`;
-  }
   const contract = extra?.["verifyingContract"];
-  if (contract !== undefined && String(contract).toLowerCase() !== asset.toLowerCase()) {
+  if (contract !== undefined && String(contract).toLowerCase() !== currency.toLowerCase()) {
     return "it asks for a signature for a contract other than the token";
   }
-  return whyNot(requirement);
-}
-
-/** A payment of nothing buys nothing by itself: it makes the agreement. */
-const optionOf = ({ network, asset, amount, payTo }: PaymentRequirements): Option => ({
-  network,
-  asset,
-  amount,
-  payTo,
-  agreesOnly: amount === "0",
-});
-
-const offerOf = (offer: unknown) => offer as PaymentRequired;
-
-function requirementOf(offer: unknown, { network, asset, amount, payTo }: Option): PaymentRequirements {
-  const found = offerOf(offer).accepts.find(
-    (one) =>
-      one.network === network &&
-      one.asset === asset &&
-      one.amount === amount &&
-      one.payTo === payTo &&
-      whyNotRequirement(one) === undefined,
-  );
-  if (found === undefined) throw new Error("the seller's offer has no such way to pay");
-  return found;
+  const why = whyNot({ amount, currency, to, seconds });
+  if (why !== undefined) return why;
+  // How long it lives is shown beside the price, and changes no price.
+  const { maxTimeoutSeconds: _, ...named } = requirement;
+  return {
+    id: nameOf({ protocol: "x402", ...named }),
+    amount,
+    currency,
+    ...textOf(network, currency, amount),
+    to,
+    network,
+    intent: "charge",
+    seconds,
+    // A payment of nothing buys nothing by itself: it makes the agreement.
+    agreesOnly: amount === "0",
+    header: HEADERS.paymentSignature,
+    request: { ...requirement },
+  };
 }
 
 export const x402: PaymentProtocol = {
@@ -85,64 +77,58 @@ export const x402: PaymentProtocol = {
       if (read === null) {
         return { is: "not-for-us", reason: "the offer's legal context is of a type this package does not recognise" };
       }
-      return { is: "offer", h: read.hash, legalContextUrl: read.legalContextUrl, offer };
+      return { is: "offer", h: read.hash, legalContextUrl: read.legalContextUrl, offer: { ...offer } };
     } catch (error) {
       return { is: "broken", reason: `the offer's legal context is broken: ${messageOf(error)}` };
     }
   },
 
-  options(offer) {
-    const usable: Option[] = [];
-    const unusable: string[] = [];
-    for (const requirement of offerOf(offer).accepts) {
-      const why = whyNotRequirement(requirement);
-      if (why === undefined) usable.push(optionOf(requirement));
-      else unusable.push(`${requirement.scheme} on ${requirement.network}: ${why}`);
-    }
-    return { usable, unusable };
+  prices(offer) {
+    const read = offerOf(offer).accepts.map((one) => ({ one, price: priceOf(one) }));
+    return {
+      payable: read.flatMap(({ price }) => (typeof price === "string" ? [] : [price])),
+      unpayable: read.flatMap(({ one, price }) =>
+        typeof price === "string" ? [`${one.scheme} on ${one.network}: ${price}`] : [],
+      ),
+    };
   },
 
-  usableSeconds: (offer, option) => requirementOf(offer, option).maxTimeoutSeconds,
-
-  async sign(signer, offer, option, h, until) {
+  async sign(signer, offer, price, h, until) {
     const { resource, extensions } = offerOf(offer);
-    const accepted = requirementOf(offer, option);
-    const act = await signAct(signer, domainFromRequirements(accepted), option, h, until);
+    const accepted = price.request as unknown as PaymentRequirements;
+    const act = await signAct(signer, domainFromRequirements(accepted), price, h, until);
     const payment: PaymentPayload = {
       x402Version: 2,
       resource,
       accepted,
       payload: { ...payloadFromSignedAct(act, accepted) },
-      ...(extensions === undefined ? {} : { extensions }),
+      ...given({ extensions }),
     };
     const named = readPaymentPayload(payment);
     if (named === null || !hashesEqual(named.hash, h)) throw new Error("the payment does not name H");
     return {
-      does: option.agreesOnly ? "agrees" : "pays",
-      headers: { [HEADERS.paymentSignature]: encodePaymentSignatureHeader(payment) },
+      does: price.agreesOnly ? "agrees" : "pays",
+      price,
+      headers: { [price.header]: encodePaymentSignatureHeader(payment) },
       until: until.toISOString(),
       signer: signer.address,
-      network: option.network,
-      asset: option.asset,
     };
   },
 
   readReceipt(response) {
     const receipt = jsonIn(response.headers.get(PAYMENT_RESPONSE), "base64");
     if (receipt === undefined) return {};
-    const transaction = textIn(receipt["transaction"]);
+    const reference = textIn(receipt["transaction"]);
     const network = textIn(receipt["network"]);
     const reason = textIn(receipt["errorMessage"]) ?? textIn(receipt["errorReason"]);
     const refused =
       response.status === 402 &&
       receipt["success"] === false &&
-      transaction === undefined &&
+      reference === undefined &&
       receipt["errorReason"] !== "settlement_pending";
     return {
       ...(receipt["success"] === true ? { payment: "taken" } : refused ? { payment: "refused" } : {}),
-      ...(transaction === undefined ? {} : { transaction }),
-      ...(network === undefined ? {} : { network }),
-      ...(reason === undefined ? {} : { reason }),
+      ...given({ reference, network, reason }),
     };
   },
 };

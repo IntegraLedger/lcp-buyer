@@ -1,51 +1,36 @@
-// Sends what was signed, and the same again while it is in hand, until there is an outcome or the wait is over.
-import { readAnswer, type Answer, type AnswerRow } from "./answers.js";
+// Sends what was signed, and the same again while the purchase is in hand, until it stands otherwise or the time is over.
+import { readAnswer, type Answer } from "./answers.js";
+import type { End, Wait } from "./end.js";
 import { messageOf, send, type Fetch } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
+import { answeredNow, sentAgain } from "./record.js";
 import { PROOF_HEADER, makeProof } from "./signatures.js";
-import type { Signed, Signer, StoredRequest } from "./types.js";
-
-/** How long to wait for an outcome in all, and how often to send the same payment again, in seconds. */
-export interface Wait {
-  total: number;
-  /** The wait before the second sending. Each later one is twice the one before. */
-  first: number;
-  /** The longest wait between two sendings. */
-  most: number;
-}
-export const WAIT: Wait = { total: 300, first: 2, most: 30 };
+import { standing } from "./standing.js";
+import type { Price, PurchaseRecord, Signer } from "./types.js";
 
 export interface Sending {
   fetch: Fetch;
   clock: () => number;
   wait: Wait;
-  signal?: AbortSignal | undefined;
+  end: End;
   /** The key that signed, for a proof of control. */
   signer: Signer;
   protocol: PaymentProtocol;
-  request: StoredRequest;
-  h: string;
-  signed: Signed;
-  /** Whether it is sent for the first time ever, and otherwise what the seller last said of the sale, if anything is known. */
-  first: boolean;
-  last?: AnswerRow | undefined;
+  /** What the seller's latest answer asks for, as prices this buyer pays. */
+  pricesIn: (record: PurchaseRecord, answer: Answer) => Price[] | undefined;
+  /** Keeps a record in memory, and gives it to `save`. */
+  keep: (record: PurchaseRecord) => Promise<void>;
 }
 
-const sleep = (seconds: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, seconds * 1000);
-    signal.addEventListener("abort", done);
-  });
+export interface Known {
+  answer?: Answer;
+  response?: Response;
+  /** Why there was no answer. */
+  silence?: string;
+  unsaved?: string;
+}
 
-/** Whether an answer leaves the payment in hand, so that it is sent again. */
-const inHand = ({ row, goods }: Answer): boolean =>
-  row === "still-working" || row === "off-chain" || (row === "settled" && goods === "not-ready");
+const DAY = 86_400_000;
 
 /**
  * Once something has been sent nothing here throws: whatever goes wrong is told as a purchase that is not finished.
@@ -53,61 +38,62 @@ const inHand = ({ row, goods }: Answer): boolean =>
  * A payment on a ledger is public, so sending it again goes with a proof of control. An agreement buys nothing, and a
  * card's payment stands where no stranger can copy it: they go again as they went, unless the seller asks for a proof.
  */
-export async function sendUntilKnown(sending: Sending): Promise<{ answer: Answer; response?: Response }> {
-  const { fetch, clock, wait, signer, protocol, request, h, signed, first, last } = sending;
-  const over = AbortSignal.any([AbortSignal.timeout(wait.total * 1000), ...(sending.signal ? [sending.signal] : [])]);
-  const byCard = signed.does === "pays-by-card";
-  // Whether money may have moved that no ledger shows. A seller may then say `ended` of a sale that a card has settled.
-  let inDoubt =
-    signed.does !== "pays" && (last === "off-chain" || last === "stopped" || (byCard && !first && last !== "ended"));
+export async function sendUntilKnown(
+  sending: Sending,
+  begun: PurchaseRecord,
+  at: number,
+  first: boolean,
+): Promise<Known> {
+  const { fetch, clock, wait, end, signer, protocol, pricesIn, keep } = sending;
+  let record = begun;
   let sellersClock = 0;
-  let refusedProofs = 0;
+  let proofs = 0;
   let pause = wait.first;
-  let known: { answer: Answer; response?: Response } = {
-    answer: { row: "still-working", reason: "there was no answer from the seller in the time this agent waits" },
-  };
+  let known: Known = {};
 
-  for (let sent = 0; ; sent++) {
-    const alone = first && sent === 0;
-    const headers = { ...signed.headers };
-    if (!alone && (signed.does === "pays" || refusedProofs > 0)) {
-      try {
-        headers[PROOF_HEADER] = await makeProof(signer, h, new Date(clock() + sellersClock));
-      } catch (error) {
-        // The signer is not asked again and again: the purchase can be continued once it signs.
-        const reason = `the signer made no proof that it holds the key that paid: ${messageOf(error)}`;
-        return { answer: { row: "still-working", reason } };
+  for (let again = !first; ; again = true) {
+    if (again) {
+      const before = record;
+      record = sentAgain(record, at);
+      // A payment that was plainly refused is in doubt from here on, and a program can end before it knows.
+      if (!before.sent[at]!.unanswered && record.sent[at]!.word !== "settled") {
+        const kept = end.within(() => keep(record));
+        // Nothing was sent by this call yet, so a failure can still be thrown.
+        if (known.answer === undefined && known.silence === undefined) await kept;
+        else await kept.catch(() => {});
       }
     }
-    // The wait ends a request that has no answer yet, and never the body of an answer that is given back.
-    const waiting = new AbortController();
-    const end = () => waiting.abort(over.reason);
-    over.addEventListener("abort", end);
+    const { does, headers: presents } = record.sent[at]!;
+    let answer: Answer | undefined;
+    let response: Response | undefined;
     try {
-      if (over.aborted) return known;
-      const response = await send(fetch, request, headers, waiting.signal);
-      const answer = await readAnswer(protocol, response, h, alone);
-      inDoubt ||= answer.row === "off-chain";
-      if (answer.row === "ended" && inDoubt) answer.row = "stopped";
-      known = { answer, response };
-      if (answer.row === "proof-needed" && refusedProofs === 0) {
-        // Once more, by the seller's own clock where its answer gives it.
-        const date = Date.parse(response.headers.get("date") ?? "");
-        if (!Number.isNaN(date)) sellersClock = date - clock();
-        refusedProofs++;
+      const headers = { ...presents };
+      if ((again && does === "pays") || proofs > 0) {
+        const now = new Date(clock() + sellersClock);
+        headers[PROOF_HEADER] = await end.within(() => makeProof(signer, record.h, now));
+      }
+      const got = await end.within((signal) => send(fetch, record.request, headers, signal));
+      answer = await end.within((signal) => readAnswer(protocol, got, record.h, record.sent[at]!, signal));
+      response = got;
+    } catch (error) {
+      known = { ...known, silence: messageOf(error) };
+    }
+
+    if (answer !== undefined && response !== undefined) {
+      record = answeredNow(record, at, answer, pricesIn(record, answer));
+      const unsaved = await end.within(() => keep(record)).then(() => undefined, messageOf);
+      known = { answer, response, ...(unsaved === undefined ? {} : { unsaved }) };
+      if (answer.word === "proof-needed") {
+        // Once more, by the seller's own clock where its answer gives one that is not far from ours.
+        const ahead = Date.parse(response.headers.get("date") ?? "") - clock();
+        if (Math.abs(ahead) < DAY) sellersClock = ahead;
+        if (++proofs > 1) return known;
         continue;
       }
-      if (!inHand(answer)) return known;
-    } catch (error) {
-      if (inHand(known.answer) && known.answer.row !== "settled" && !over.aborted) {
-        known = { answer: { row: "still-working", reason: messageOf(error) } };
-      }
-    } finally {
-      over.removeEventListener("abort", end);
+      if (standing(record).outcome !== "still-working" && answer.goods !== "not-ready") return known;
     }
-    inDoubt ||= byCard;
-    await sleep(pause, over);
-    if (over.aborted) return known;
+    await end.sleep(pause);
+    if (end.reached) return known;
     pause = Math.min(pause * 2, wait.most);
   }
 }

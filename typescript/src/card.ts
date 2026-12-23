@@ -8,71 +8,102 @@ import {
   encodeChallengeHeader,
   type Challenge,
 } from "@integraledger/lcp/protocols/mpp";
-import { challengesIn } from "./mpp.js";
+import { challengesIn } from "./challenges.js";
+import { nameOf } from "./eip3009.js";
+import { given, isObject, textIn } from "./http.js";
 import { UNDER_AGREEMENT_HEADER, digestOfCredential, signUnderAgreement } from "./signatures.js";
-import type { Agreement, Asks, CardPrice, Signed, Signer } from "./types.js";
+import type { Agreement, Price, PurchaseRecord, Signed, Signer } from "./types.js";
 
 /**
- * Pays what a seller asks for once an agreement stands. It is given the seller's request, as the 402 a payment client
- * takes, and gives back the MPP credential, as the value of its header. What it throws ends the call: nothing is sent.
+ * Makes the payment that was accepted, and does not send it. It is given the seller's request as the 402 a payment client
+ * takes, with the seller's address and with that one request in it, and gives back the MPP credential, as the value of its
+ * header.
+ *
+ * **It must never pay by itself.** The seller collects what the credential stands for. A client that moves the money and
+ * gives back a receipt would have paid before this package knows of it, and would pay again after a failure.
+ *
+ * What it throws ends the call, and nothing is sent.
  */
-export type Card = (
-  asked: Response,
-  purchase: { h: string; prices: CardPrice[]; agreement: Agreement },
-) => Promise<string>;
+export type Card = (asked: Response, purchase: { h: string; price: Price; agreement: Agreement }) => Promise<string>;
 
-function priceOf({ method, request }: Challenge): CardPrice | undefined {
+/** A challenge as a price, or undefined when it asks for no whole amount in a currency. */
+function priceOf(challenge: Challenge): Price | undefined {
+  const { method, intent, realm, header = HEADERS.credential } = challenge;
   try {
-    const { amount, currency } = decodeRequest(request);
-    return typeof amount === "string" && typeof currency === "string" ? { amount, currency, method } : undefined;
+    const request = decodeRequest(challenge.request);
+    const { amount, currency, recipient, methodDetails } = request;
+    if (typeof amount !== "string" || !/^[0-9]+$/.test(amount) || typeof currency !== "string") return undefined;
+    const to = textIn(recipient) ?? (isObject(methodDetails) ? textIn(methodDetails["networkId"]) : undefined);
+    // Without the challenge's own id and end, which are new each time it is asked.
+    const id = nameOf({ protocol: "mpp", method, intent, realm, request });
+    return {
+      id,
+      amount,
+      currency,
+      ...given({ to }),
+      method,
+      intent,
+      agreesOnly: false,
+      header,
+      request,
+    };
   } catch {
     return undefined;
   }
 }
 
-/** What a seller asks for in its answer to an agreement. It may ask for nothing here. */
-export function readAsks(response: Response): Asks {
-  const asked = challengesIn(response).filter((one) => priceOf(one) !== undefined);
-  const ends = asked.flatMap(({ expires }) => (expires === undefined ? [] : [Date.parse(expires)]));
+/** What a seller asks for in its answer to an agreement. It may ask for nothing that can be read here. */
+export function readAsks(response: Response): { asks: NonNullable<PurchaseRecord["asks"]>; prices: Price[] } {
+  const asked = challengesIn(response).challenges.flatMap((challenge) => {
+    const price = priceOf(challenge);
+    return price === undefined ? [] : [{ challenge, price }];
+  });
+  const ends = asked.flatMap(({ challenge: { expires } }) => (expires === undefined ? [] : [Date.parse(expires)]));
   const first = Math.min(...ends.filter((at) => !Number.isNaN(at)));
   return {
-    challenges: asked.map(encodeChallengeHeader).join(", "),
-    prices: asked.map((one) => priceOf(one)!),
-    ...(Number.isFinite(first) ? { until: new Date(first).toISOString() } : {}),
+    asks: {
+      challenges: asked.map(({ challenge }) => encodeChallengeHeader(challenge)).join(", "),
+      ...(Number.isFinite(first) ? { until: new Date(first).toISOString() } : {}),
+    },
+    prices: asked.map(({ price }) => price),
   };
 }
 
-/** Whether every price asked for now is one that was asked for before. */
-export const samePrices = (now: Asks, before: Asks): boolean =>
-  now.prices.every((a) =>
-    before.prices.some((b) => a.amount === b.amount && a.currency === b.currency && a.method === b.method),
-  );
+/** The seller's request, as its own answer with its own address: payment clients rest their guards on that address. */
+function answerWith(challenges: string, url: string): Response {
+  const answer = new Response(null, { status: 402, headers: { [HEADERS.challenge]: challenges } });
+  return Object.defineProperty(answer, "url", { value: url });
+}
 
 /** A challenge as it is echoed: a client may leave out its description, which is for display. */
 const echoed = ({ description: _, ...challenge }: Challenge): string => canonicalJson(challenge);
 
-/** Has the payment made, holds it against what the seller asked for, and signs H together with it. */
+/** Has one price's payment made, holds it against what the seller asked for, and signs H together with it. */
 export async function payByCard(
   card: Card,
   signer: Signer,
-  h: string,
+  record: PurchaseRecord,
+  price: Price,
   agreement: Agreement,
-  asks: Asks,
-  until: string,
 ): Promise<Signed> {
-  const again = () => new Response(null, { status: 402, headers: { [HEADERS.challenge]: asks.challenges } });
-  const value = await card(again(), { h, prices: asks.prices, agreement });
+  const { h, asks, request, sent } = record;
+  const asked = challengesIn(answerWith(asks?.challenges ?? "", request.url)).challenges.find(
+    (one) => priceOf(one)?.id === price.id,
+  );
+  if (asked === undefined) throw new Error("the seller does not ask for this price");
+  const value = await card(answerWith(encodeChallengeHeader(asked), request.url), { h, price, agreement });
   const credential = decodeCredentialHeader(value);
-  const asked = challengesIn(again()).find((one) => echoed(one) === echoed(credential.challenge));
-  if (asked === undefined)
-    throw new Error("the payment that `card` gave is for none of the seller's requests, so nothing was sent");
+  if (echoed(credential.challenge) !== echoed(asked)) {
+    throw new Error("the payment that `card` gave is not for the price that was accepted, so nothing was sent");
+  }
   return {
     does: "pays-by-card",
+    price,
     headers: {
-      [asked.header ?? HEADERS.credential]: value,
+      [price.header]: value,
       [UNDER_AGREEMENT_HEADER]: await signUnderAgreement(signer, h, digestOfCredential(credential)),
     },
-    until: asked.expires ?? until,
+    until: asked.expires ?? sent[0]!.until,
     signer: signer.address,
   };
 }

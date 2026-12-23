@@ -1,5 +1,5 @@
 import { decodeBase64, encodeBase64 } from "@integraledger/lcp-core";
-import type { StoredRequest } from "./types.js";
+import type { Json, StoredRequest } from "./types.js";
 
 export type Fetch = typeof globalThis.fetch;
 
@@ -64,12 +64,17 @@ export async function sendFollowing(
   }
 }
 
-/** A body's bytes, or undefined as soon as there are more than `most`. */
-export async function readAtMost(response: Response, most: number): Promise<Uint8Array | undefined> {
+/** A body's bytes, or undefined as soon as there are more than `most`. The signal ends the reading, and the connection. */
+export async function readAtMost(
+  response: Response,
+  most: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array | undefined> {
   if (response.body === null) return new Uint8Array();
+  const body = signal === undefined ? response.body : response.body.pipeThrough(new TransformStream(), { signal });
   const parts: Uint8Array[] = [];
   let length = 0;
-  for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
+  for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
     length += part.length;
     if (length > most) return undefined;
     parts.push(part);
@@ -77,9 +82,12 @@ export async function readAtMost(response: Response, most: number): Promise<Uint
   return new Uint8Array(Buffer.concat(parts));
 }
 
-export type Json = Record<string, unknown>;
 export const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Only the values that are there. */
+export const given = <T extends object>(values: T): { [K in keyof T]?: NonNullable<T[K]> } =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as never;
 
 /** A value that is a string with something in it. */
 export const textIn = (value: unknown): string | undefined =>
@@ -101,8 +109,8 @@ export const jsonIn = (value: string | null, encoding: "base64" | "base64url"): 
 const LARGEST_WORDS = 65_536;
 
 /** The JSON object in an answer's body, or an empty one. It reads the body. */
-export async function jsonInBody(response: Response): Promise<Json> {
-  const body = await readAtMost(response, LARGEST_WORDS);
+export async function jsonInBody(response: Response, signal?: AbortSignal): Promise<Json> {
+  const body = await readAtMost(response, LARGEST_WORDS, signal);
   return (body === undefined ? undefined : objectIn(new TextDecoder().decode(body))) ?? {};
 }
 

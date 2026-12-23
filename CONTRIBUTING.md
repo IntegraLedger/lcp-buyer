@@ -8,7 +8,7 @@ Thank you for helping. Bug reports, fixes and clearer documentation are all welc
   Remove your own headers and signatures first.
 - **A vulnerability:** do not open an issue. Report it privately; see [SECURITY.md](./SECURITY.md).
 - **A new outcome, or a change to one:** open an issue first. The table in
-  [`shared/outcomes.json`](./shared/outcomes.json) is shared with the sellers' side, so it changes before any code does.
+  [`shared/outcomes.json`](./shared/outcomes.json) is one that sellers can follow too, so it changes before any code does.
 
 ## Setting up
 
@@ -22,18 +22,20 @@ pnpm run check
 ```
 
 `pnpm run build` writes `src/shared.ts` from [`shared/`](./shared) and then compiles. `pnpm run check` does that, and
-then runs [`checks/`](./typescript/checks): every outcome of the table, and every way a purchase can go wrong, against a
-stand-in seller on your own machine. A new outcome, or a mend, comes with a check that fails without it. Change the
+then runs [`checks/`](./typescript/checks) on your own machine: every record that a purchase can come to; every outcome,
+against a stand-in seller that is honest, and one that lies or breaks; and the README's own samples, as they are printed. A new outcome, or a mend, comes with a check that fails without it. Change the
 table or the rules in `shared/`, never in `src/shared.ts`. Every dependency is pinned to an exact version.
 
 ## The rules the code follows
 
-- **It mirrors the sellers' side.** Every state of a sale has one row in the table, and one outcome.
+- **It follows one table of words, which sellers can follow too.** Every state of a sale has one row in it.
+- **One record, one voice.** Everything that was signed, and what the seller said of it, stands in the purchase's record.
+  `standing` alone says from it what happened, what is known of the money, and what can be done.
 - **It enables and does not enforce.** It does each step correctly and reports what is known. What to do about it is the
   developer's, so every default can be changed and every step can be used on its own.
-- **It never says that money did not move when it cannot know.** Whatever is not plain is `still-working`.
+- **It never says that money did not move when it cannot know,** and never takes back that it did.
 - **It never signs twice for one acceptance.** A lost answer is followed by the same payment again.
-- **It pays no price that it has not shown.**
+- **It pays no price that it has not shown,** and signs nothing for longer than it has shown.
 - **It never sees a card number.** The developer's own payment client makes a card's payment.
 - **The flow knows no protocol and no rail.** What knows one is behind `PaymentProtocol`, and where H goes comes from
   `@integraledger/lcp` and `@integraledger/lcp-core`.
