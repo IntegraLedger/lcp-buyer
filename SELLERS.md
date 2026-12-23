@@ -14,7 +14,7 @@ One header, on the answer to a payment, says it in one word.
 | `seller-refused` | Open. The seller's own server refused, and its answer is passed on |
 | `still-working` | A payment is in hand |
 | `off-chain` | A payment that no public ledger shows is in hand |
-| `proof-needed` | The same payment came again without a proof of control that holds |
+| `proof-needed` | The same payment came again, and you ask for a proof of control that holds |
 | `stopped` | The payment has stopped |
 | `settled` | Settled by this buyer's payment. Status 410 when the goods are no longer kept, 503 when they are not released yet |
 | `ended` | Ended without this payment |
@@ -38,10 +38,14 @@ same way each time: anything else that is new in it, such as a time, is a new pr
 
 ## The proof of control
 
-A payment is public once it is on a ledger, so you can ask whoever presents it again to prove that they hold the key that
-signed it. The header `CONTROL-PROOF` is standard base64 of the JSON `{ "at": "<UTC, to the second>", "signature":
-"<standard base64>" }`, signed as EIP-712 typed data `CollectAgain { bytes32 h; string at }`. When you answer
-`proof-needed`, your answer's `Date` tells a buyer whose clock is wrong what time to sign.
+A payment is public once it is on a ledger, and anyone can copy the signed act from there. Nobody can copy the link to the
+agreement: no ledger has it. So a payment that comes again whole, with the link that your offer gave, is the buyer's, and
+needs nothing more. One that comes without it can be anyone's: answer `proof-needed`, and the buyer proves that it holds the
+key that signed. The package sends a proof only when it is asked for one.
+
+The header `CONTROL-PROOF` is standard base64 of the JSON `{ "at": "<UTC, to the second>", "signature":
+"<standard base64>" }`, signed as EIP-712 typed data `CollectAgain { bytes32 h; string at }`. Your
+answer's `Date` tells a buyer whose clock is wrong what time to sign.
 
 ## The payment under the agreement
 

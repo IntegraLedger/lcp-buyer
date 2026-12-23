@@ -27,13 +27,15 @@ const DOMAIN = { name: "USDC", version: "2" };
 /**
  * `sells`: "on-ledger" for 0.01 USDC, "by-card" for 5.00 US dollars once the agreement stands, or "either". `plan`: what the
  * next card payments meet, one word each, and `yes` when it is empty. `words`: whether it sends `LCP-Outcome`. `wants`: whether it
- * asks for the signature that puts a card's payment under the agreement. `agreement`: `lost` or `changed` at its link. `address`:
- * where its links say that it is, when that is not where it listens.
+ * asks for the signature that puts a card's payment under the agreement. `asksForProof`: whether it gives goods again only for a
+ * proof of control. `agreement`: `lost` or `changed` at its link. `address`: where its links say that it is, when that is not
+ * where it listens.
  */
 export async function openSeller({
   sells = "by-card",
   words = true,
   wants = true,
+  asksForProof = false,
   funded = true,
   agreement = "kept",
   address,
@@ -65,9 +67,9 @@ export async function openSeller({
   const amountOf = (role) => (role === "agreement" ? "0" : seller.units);
 
   function challengeFor({ h, link }, role) {
-    const terms = { amount: amountOf(role), currency: TOKEN, recipient: ACCOUNT, chainId: 84532 };
-    const request = mpp.encodeRequest(evm.chargeRequest(terms, { ...DOMAIN, decimals: 6 }));
-    const bound = evm.bindingOf(readHashHex(h), role, 84532, TOKEN);
+    const terms = { amount: amountOf(role), currency: TOKEN, recipient: ACCOUNT, network: NETWORK, decimals: 6, ...DOMAIN };
+    const request = mpp.encodeRequest(evm.requestFor(terms));
+    const bound = evm.challengeFor(readHashHex(h), role, NETWORK, TOKEN);
     const challenge = { ...bound, method: "evm", intent: "charge", request, expires: expires() };
     return mpp.placeLegalContext(challenge, readHashHex(h), link);
   }
@@ -129,11 +131,11 @@ export async function openSeller({
     if (id.startsWith("card.")) return { protocol: "mpp", h: id.split(".")[1], card: credential };
     const h = writeHashHex(mpp.readCredential(credential).hash);
     const act = evm.signedActFromPayload(credential.payload, mpp.decodeRequest(request));
-    const role = roles.find((one) => evm.bindingOf(readHashHex(h), one, 84532, TOKEN).id === id);
+    const role = roles.find((one) => evm.challengeFor(readHashHex(h), one, NETWORK, TOKEN).id === id);
     return {
       protocol: "mpp",
       h,
-      nonce: evm.nonceFor(readHashHex(h), role, 84532, TOKEN),
+      nonce: writeHashHex(evm.nonceFor(readHashHex(h), role, NETWORK, TOKEN)),
       agrees: role === "agreement",
       act,
     };
@@ -148,7 +150,7 @@ export async function openSeller({
   /** An act on the ledger: it makes the agreement, or pays. */
   async function takeAct({ protocol, h, nonce, agrees, act }, headers, say) {
     const sale = sales.get(h);
-    const { hash, signer } = await readSignedAct(act);
+    const { hash, signer } = await readSignedAct(act, NETWORK);
     if (writeHashHex(hash) !== nonce) return say("not-taken", 402, { reason: "the act does not carry H" });
     const landed = seller.ledger.has(`${signer}${nonce}`);
     if (sale.state === "ended") return say("ended", 409, { reason: "the sale has ended" });
@@ -167,7 +169,7 @@ export async function openSeller({
       const asks = protocol === "mpp" ? { [mpp.HEADERS.challenge]: cardChallenge(sale) } : named;
       return say("agreed", 402, { h, agreement: transaction }, asks);
     }
-    if (landed) {
+    if (landed && asksForProof) {
       const { at, signature } = JSON.parse(
         Buffer.from(headers[PROOF_HEADER.toLowerCase()] ?? "e30=", "base64").toString(),
       );

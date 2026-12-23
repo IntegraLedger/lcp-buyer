@@ -4,14 +4,22 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once as event } from "node:events";
 import { describe, it } from "node:test";
-import { bindingOf, chargeRequest } from "@integraledger/lcp/pairings/mpp-charge-evm";
+import { challengeFor, requestFor } from "@integraledger/lcp/pairings/mpp-charge-evm";
 import * as mpp from "@integraledger/lcp/protocols/mpp";
 import { readPaymentRequired } from "@integraledger/lcp/protocols/x402";
 import { knows, lcpBuyer, standing } from "@integraledger/lcp-buyer";
 import { LIMIT, agreed, asks, cardRequest, is, isBought, lose, meet, once, say, sendings } from "./meet.mjs";
-import { TOKEN } from "./seller.mjs";
+import { NETWORK, TOKEN } from "./seller.mjs";
 
-const usdc = (amount) => ({ amount, currency: TOKEN, recipient: TOKEN, chainId: 84532 });
+const usdc = (amount) => ({
+  amount,
+  currency: TOKEN,
+  recipient: TOKEN,
+  network: NETWORK,
+  decimals: 6,
+  name: "USDC",
+  version: "2",
+});
 const json = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
 const read = (value) => JSON.parse(Buffer.from(value, "base64").toString());
 /** The seller's x402 offer with something changed. */
@@ -54,8 +62,8 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
         const { hash, legalContextUrl } = mpp.readChallenge(
           mpp.decodeChallengeHeader(response.headers.get(mpp.HEADERS.challenge)),
         );
-        const request = mpp.encodeRequest(chargeRequest(usdc("5000000"), { name: "USDC", version: "2", decimals: 6 }));
-        const challenge = { ...bindingOf(hash, "agreement", 84532, TOKEN), method: "evm", intent: "charge", request };
+        const request = mpp.encodeRequest(requestFor(usdc("5000000")));
+        const challenge = { ...challengeFor(hash, "agreement", NETWORK, TOKEN), method: "evm", intent: "charge", request };
         const forged = mpp.placeLegalContext(challenge, hash, legalContextUrl);
         return say(undefined, 402, {}, { [mpp.HEADERS.challenge]: mpp.encodeChallengeHeader(forged) });
       },
@@ -218,7 +226,7 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
   it("bought, and collected again by a buyer that cannot prove its key: told once, and not for the whole wait", async (t) => {
     const stop = new AbortController();
     const answers = ({ pays }) => void (pays && seller.proofs > 3 && stop.abort());
-    const { seller, buyer, settings } = await meet(t, { seller: onLedger, answers });
+    const { seller, buyer, settings } = await meet(t, { seller: { ...onLedger, asksForProof: true }, answers });
     const { h } = await buyer.ask(`${seller.url}/x402`);
     isBought(await buyer.accept(h));
     const other = (await meet(t)).signer;
@@ -745,8 +753,8 @@ describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {
         if (pays || agreement) return undefined;
         if (first === undefined) return (first = await go()).clone();
         const { hash, legalContextUrl } = readPaymentRequired(read(first.headers.get("PAYMENT-REQUIRED")));
-        const request = mpp.encodeRequest(chargeRequest(usdc("20000"), { name: "USDC", version: "2", decimals: 6 }));
-        const challenge = { ...bindingOf(hash, "charge", 84532, TOKEN), method: "evm", intent: "charge", request };
+        const request = mpp.encodeRequest(requestFor(usdc("20000")));
+        const challenge = { ...challengeFor(hash, "charge", NETWORK, TOKEN), method: "evm", intent: "charge", request };
         const made = mpp.encodeChallengeHeader(mpp.placeLegalContext(challenge, hash, legalContextUrl));
         return say(undefined, 402, {}, { [mpp.HEADERS.challenge]: made });
       };

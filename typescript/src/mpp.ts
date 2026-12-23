@@ -1,15 +1,15 @@
 // The Payment protocol, MPP: its `evm` method's `charge` intent, whose nonce is made from H and published words. Every step
 // that places H or reads it back is @integraledger/lcp's.
-import { hashesEqual, readHashHex } from "@integraledger/lcp-core";
+import { hashesEqual } from "@integraledger/lcp-core";
 import {
-  CREDENTIAL_TYPE,
   INTENT,
   METHOD,
-  bindingOf,
-  domainFromRequest,
+  PAYLOAD_TYPE,
+  challengeFor,
+  domainOf,
   nonceFor,
   payloadFromSignedAct,
-  readTerms,
+  termsOf,
   type Role,
 } from "@integraledger/lcp/pairings/mpp-charge-evm";
 import {
@@ -47,23 +47,20 @@ function priceOf(challenge: Challenge, at: string): { price: Price; role: Role }
   if (method !== METHOD || intent !== INTENT) return `the intent ${intent} is not one this package pays on a ledger`;
   try {
     const request = decodeRequest(challenge.request);
-    const { amount, currency, recipient: to, chainId } = readTerms(request);
+    const { amount, currency, recipient: to, network } = termsOf(request);
     const seconds = expires === undefined ? NO_EXPIRY : Math.floor((Date.parse(expires) - Date.parse(at)) / 1000);
     const why = whyNot({ amount, currency, to, seconds });
     if (why !== undefined) return why;
-    domainFromRequest(request);
     const types: unknown = isObject(request["methodDetails"]) ? request["methodDetails"]["credentialTypes"] : undefined;
-    if (Array.isArray(types) && !types.includes(CREDENTIAL_TYPE))
-      return `it takes no ${CREDENTIAL_TYPE}, which carries H`;
+    if (Array.isArray(types) && !types.includes(PAYLOAD_TYPE)) return `it takes no ${PAYLOAD_TYPE}, which carries H`;
     // The nonce is made from the challenge's id and realm: only an id and a realm made from H give one that shows it.
     const { hash } = readChallenge(challenge);
     const role = (["charge", "agreement"] as const).find((one) => {
-      const made = bindingOf(hash, one, chainId, currency);
+      const made = challengeFor(hash, one, network, currency);
       return made.id === id && made.realm === realm;
     });
     if (role === undefined) return "its id and realm are not made from H, so a payment would not carry H";
     if (role === "agreement" && amount !== "0") return "it is called an agreement alone, and asks for money";
-    const network = `eip155:${chainId}`;
     const price: Price = {
       id: nameOf({ protocol: "mpp", method, intent, id, realm, request }),
       amount,
@@ -127,8 +124,8 @@ export const mpp: PaymentProtocol = {
     const taken = pricesOf(offer).find(({ read }) => typeof read !== "string" && read.price.id === price.id);
     if (taken === undefined || typeof taken.read === "string") throw new Error("the seller's offer has no such price");
     const { challenge, read } = taken;
-    const nonce = readHashHex(nonceFor(h, read.role, readTerms(price.request).chainId, price.currency));
-    const act = await signAct(signer, domainFromRequest(price.request), price, nonce, until);
+    const nonce = nonceFor(h, read.role, termsOf(price.request).network, price.currency);
+    const act = await signAct(signer, domainOf(price.request), price, nonce, until);
     const source = `did:pkh:${price.network}:${signer.address}`;
     const credential = { challenge, payload: payloadFromSignedAct(act, price.request), source };
     if (!hashesEqual(readCredential(credential).hash, h)) throw new Error("the payment does not name H");

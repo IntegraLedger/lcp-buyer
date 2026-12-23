@@ -1,12 +1,7 @@
 // The act both protocols pay with on EVM networks: an EIP-3009 authorization, whose nonce carries H. The token takes each
 // signer's nonce once, so a signer's H is paid at most once however often the payment is sent.
 import { canonicalJsonDigest, hashesEqual, writeHashHex } from "@integraledger/lcp-core";
-import {
-  buildTransferWithAuthorization,
-  encodeSignedAct,
-  readSignedAct,
-  type Eip3009Domain,
-} from "@integraledger/lcp/rails/evm";
+import { buildAct, encodeSignedAct, readSignedAct, type Domain } from "@integraledger/lcp/rails/evm";
 import { findDefaultAsset } from "@x402/evm";
 import { formatUnits } from "viem";
 import type { Hex, Price, Signer } from "./types.js";
@@ -44,17 +39,20 @@ export function textOf(network: string, token: string, amount: string): { text?:
     : { text: `${formatUnits(BigInt(amount), known.decimals)} ${known.symbol ?? known.name}` };
 }
 
-/** Signs an authorization usable until `until`, reads its nonce back, and gives the signed act's bytes. */
+/**
+ * Signs an authorization usable until `until`, reads it back, and gives the signed act's bytes. A signature that is not the
+ * address's own key's is an error, but for an account that is a contract: only its ledger can say whether that one is good.
+ */
 export async function signAct(
   signer: Signer,
-  domain: Eip3009Domain,
+  domain: Domain,
   price: Price,
   nonce: Uint8Array,
   until: Date,
 ): Promise<Uint8Array> {
-  const typed = buildTransferWithAuthorization(
-    domain,
+  const { act, toSign } = buildAct(
     {
+      domain,
       from: signer.address,
       to: price.to as Hex,
       value: BigInt(price.amount),
@@ -63,9 +61,11 @@ export async function signAct(
     },
     nonce,
   );
-  const signature = await signer.signTypedData(typed);
-  const act = encodeSignedAct({ domain: typed.domain, message: typed.message, signature });
-  const { hash } = await readSignedAct(act);
+  const signed = encodeSignedAct(act, await signer.signTypedData(toSign));
+  const { hash, proved } = await readSignedAct(signed, price.network!);
   if (!hashesEqual(hash, nonce)) throw new Error("the signed payment does not carry H");
-  return act;
+  if (!proved && signer.type !== "smart") {
+    throw new Error(`the signature is not made by the key of ${signer.address}, and its account is not said to be "smart"`);
+  }
+  return signed;
 }

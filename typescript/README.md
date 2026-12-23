@@ -263,7 +263,9 @@ for (const record of records) {
 
 ## Settings
 
-Only `signer` is required: any object with an `address` and `signTypedData`, such as a viem account.
+Only `signer` is required: any object with an `address` and `signTypedData`, such as a viem account. An account that is a
+contract says `type: "smart"`, as viem's smart accounts do: only its ledger can say whether its signature is good, and the
+seller has to take such accounts.
 
 | | Default |
 |---|---|

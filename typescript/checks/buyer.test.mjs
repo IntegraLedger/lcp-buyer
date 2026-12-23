@@ -30,7 +30,15 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
   for (const protocol of ["x402", "mpp"]) {
     const onLedger = { sells: "on-ledger" };
 
-    it(`${protocol}: bought in one accept, and collected again with a proof`, async (t) => {
+    it(`${protocol}: a seller that gives goods again only for a proof is given one, once it asks`, async (t) => {
+      const { seller, buyer, count } = await meet(t, { seller: { ...onLedger, asksForProof: true } });
+      const { h } = await buyer.ask(`${seller.url}/${protocol}`);
+      isBought(await buyer.accept(h));
+      isBought(await buyer.continue(h));
+      assert.deepEqual([count.TransferWithAuthorization, count.CollectAgain, seller.proofs], [1, 1, 2]);
+    });
+
+    it(`${protocol}: bought in one accept, and collected again by the same payment alone`, async (t) => {
       const { seller, buyer, count } = await meet(t, { seller: onLedger });
       const asked = await buyer.ask(`${seller.url}/${protocol}`);
       assert.equal(asked.price.text, "0.01 USDC");
@@ -39,7 +47,7 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
       assert.equal(await bought.response.text(), "the report\n");
       assert.equal(bought.paidIn.network, NETWORK);
       isBought(await buyer.continue(asked.h));
-      assert.deepEqual(count, { TransferWithAuthorization: 1, PayUnderAgreement: 0, CollectAgain: 1, card: 0 });
+      assert.deepEqual(count, { TransferWithAuthorization: 1, PayUnderAgreement: 0, CollectAgain: 0, card: 0 });
     });
 
     it(`${protocol}: the answer is lost: the same payment again`, async (t) => {
@@ -53,9 +61,7 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
       const { seller, buyer, count } = await meet(t, { seller: onLedger, fetch: losing });
       const { h } = await buyer.ask(`${seller.url}/${protocol}`);
       isBought(await buyer.accept(h));
-      assert.equal(count.TransferWithAuthorization, 1);
-      // The proof goes with the second sending, and is not waited to be asked for.
-      assert.deepEqual([seller.ledger.size, seller.proofs], [1, 1]);
+      assert.deepEqual([count.TransferWithAuthorization, count.CollectAgain, seller.ledger.size], [1, 0, 1]);
     });
 
     it(`${protocol}: no funds: the offer stays open, for the same agreement and price`, async (t) => {
@@ -144,8 +150,19 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
     const signer = { address: TOKEN, signTypedData: (typed) => key.signTypedData(typed) };
     const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, signer });
     const { h } = await buyer.ask(`${seller.url}/mpp`);
-    await assert.rejects(buyer.accept(h));
+    await assert.rejects(buyer.accept(h), /is not said to be "smart"/);
     assert.equal(seller.ledger.size, 0);
+  });
+
+  it("an account that is a contract: its signature goes as it signs, whatever its length", async (t) => {
+    const signature = `0x${"5a".repeat(640)}`;
+    const signer = { type: "smart", address: TOKEN, signTypedData: async () => signature };
+    const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, signer });
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    isBought(await buyer.accept(h));
+    const [sent] = buyer.record(h).sent;
+    const { payload } = JSON.parse(Buffer.from(sent.headers["PAYMENT-SIGNATURE"], "base64").toString());
+    assert.deepEqual([payload.signature, payload.authorization.from], [signature, TOKEN.toLowerCase()]);
   });
 
   it("x402: a seller that sends no LCP-Outcome is read by x402's own answer", async (t) => {

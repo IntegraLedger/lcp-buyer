@@ -6,6 +6,8 @@ export type Json = Record<string, unknown>;
 /** The buyer's own signer: it signs EIP-712 typed data, and the package never sees a key. A viem account is one. */
 export interface Signer {
   address: Hex;
+  /** `smart`: the account is a contract, and says itself on its ledger whether a signature is its own. */
+  type?: string;
   // The typed data's shape is the caller's; a signer takes any.
   signTypedData(typedData: any): Promise<Hex>;
 }

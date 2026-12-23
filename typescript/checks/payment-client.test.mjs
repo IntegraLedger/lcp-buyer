@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readHashHex } from "@integraledger/lcp-core";
 import { HEADERS } from "@integraledger/lcp/protocols/mpp";
-import { buildTransferWithAuthorization } from "@integraledger/lcp/rails/evm";
+import { buildAct } from "@integraledger/lcp/rails/evm";
 import { PROOF_TYPES, UNDER_AGREEMENT_TYPES } from "@integraledger/lcp-buyer";
 import { Mppx, stripe, tempo } from "mppx/client";
 import { hashTypedData } from "viem";
@@ -91,7 +91,7 @@ it("a payment, the same on another network, a proof of control and a payment und
   const h = `0x${"11".repeat(32)}`;
   const domain = { name: "USDC", version: "2", chainId: 84532n, verifyingContract: TOKEN };
   const terms = { from: TOKEN, to: TOKEN, value: 1n, validAfter: 0n, validBefore: 9n };
-  const payment = buildTransferWithAuthorization(domain, terms, readHashHex(h));
+  const { toSign: payment } = buildAct({ domain, ...terms }, readHashHex(h));
   const signed = [
     payment,
     { ...payment, domain: { ...payment.domain, chainId: 8453n } },

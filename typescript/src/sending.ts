@@ -35,8 +35,8 @@ const DAY = 86_400_000;
 /**
  * Once something has been sent nothing here throws: whatever goes wrong is told as a purchase that is not finished.
  *
- * A payment on a ledger is public, so sending it again goes with a proof of control. An agreement buys nothing, and a
- * card's payment stands where no stranger can copy it: they go again as they went, unless the seller asks for a proof.
+ * What was sent goes again as it went, and with a proof of control only once the seller asks for one. It holds the link that
+ * its offer alone had, which no ledger shows, so a seller can tell it from a stranger's copy.
  */
 export async function sendUntilKnown(
   sending: Sending,
@@ -61,12 +61,12 @@ export async function sendUntilKnown(
       if (known.answer === undefined && known.silence === undefined) await kept();
       else if (!before.sent[at]!.unanswered && before.sent[at]!.word !== "settled") await kept().catch(() => {});
     }
-    const { does, headers: presents } = record.sent[at]!;
+    const { headers: presents } = record.sent[at]!;
     let answer: Answer | undefined;
     let response: Response | undefined;
     try {
       const headers = { ...presents };
-      if ((again && does === "pays") || proofs > 0) {
+      if (proofs > 0) {
         const now = new Date(clock() + sellersClock);
         headers[PROOF_HEADER] = await end.within(() => makeProof(signer, record.h, now));
       }

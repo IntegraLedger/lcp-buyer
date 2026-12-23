@@ -1,7 +1,7 @@
 // x402 version 2, the `exact` scheme on EVM networks: the authorization's nonce is H itself. Every step that places H or
 // reads it back is @integraledger/lcp's.
 import { hashesEqual } from "@integraledger/lcp-core";
-import { domainFromRequirements, payloadFromSignedAct } from "@integraledger/lcp/pairings/x402-exact-evm";
+import { domainOf, payloadFromSignedAct } from "@integraledger/lcp/pairings/x402-exact-evm";
 import {
   HEADERS,
   PLACES,
@@ -36,7 +36,7 @@ const offerOf = (offer: unknown) => offer as PaymentRequired;
 function priceOf(requirement: PaymentRequirements): Price | string {
   const { network, asset: currency, amount, payTo: to, maxTimeoutSeconds: seconds, extra } = requirement;
   try {
-    domainFromRequirements(requirement);
+    domainOf(requirement);
   } catch (error) {
     return messageOf(error);
   }
@@ -96,7 +96,7 @@ export const x402: PaymentProtocol = {
   async sign(signer, offer, price, h, until) {
     const { resource, extensions } = offerOf(offer);
     const accepted = price.request as unknown as PaymentRequirements;
-    const act = await signAct(signer, domainFromRequirements(accepted), price, h, until);
+    const act = await signAct(signer, domainOf(accepted), price, h, until);
     const payment: PaymentPayload = {
       x402Version: 2,
       resource,
