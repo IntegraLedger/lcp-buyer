@@ -4,7 +4,8 @@ For developers of buyer agents: buy from sellers that use the Legal Context Prot
 
 A seller that uses LCP asks the buyer to accept an agreement before it sells, and the payment carries the acceptance:
 the buyer signs over H, the hash of that exact agreement. A buyer's agent that does not know this is refused. This
-repository holds the package that makes the purchase go through, and the rules to give to the AI that runs the agent.
+repository holds the package that makes the purchase go through, on a public ledger or by card, and the rules to give to
+the AI that runs the agent.
 
 | Language | Package | Folder |
 |---|---|---|

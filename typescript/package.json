@@ -23,11 +23,6 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./x402": {
-      "types": "./dist/x402.d.ts",
-      "import": "./dist/x402.js",
-      "default": "./dist/x402.js"
-    },
     "./folder": {
       "types": "./dist/folder.d.ts",
       "import": "./dist/folder.js",
@@ -40,7 +35,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node generate.mjs && tsc -p tsconfig.json"
+    "build": "node generate.mjs && tsc -p tsconfig.json",
+    "check": "pnpm run build && node --test checks/"
   },
   "dependencies": {
     "@integraledger/lcp": "0.10.0",

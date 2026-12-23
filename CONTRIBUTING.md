@@ -7,8 +7,8 @@ Thank you for helping. Bug reports, fixes and clearer documentation are all welc
 - **A bug:** open an issue with the seller's answer that shows it, what you expected, and what the package returned.
   Remove your own headers and signatures first.
 - **A vulnerability:** do not open an issue. Report it privately; see [SECURITY.md](./SECURITY.md).
-- **A new outcome, or a change to one:** open an issue first. The table in [`shared/outcomes.json`](./shared/outcomes.json)
-  is shared with the sellers' side, so it changes before any code does.
+- **A new outcome, or a change to one:** open an issue first. The table in
+  [`shared/outcomes.json`](./shared/outcomes.json) is shared with the sellers' side, so it changes before any code does.
 
 ## Setting up
 
@@ -18,11 +18,13 @@ You need the Node.js in `.node-version` and pnpm `12.11.2`.
 git clone https://github.com/IntegraLedger/lcp-buyer.git
 cd lcp-buyer/typescript
 pnpm install --frozen-lockfile
-pnpm run build
+pnpm run check
 ```
 
-`pnpm run build` writes `src/shared.ts` from [`shared/`](./shared) and then compiles. Change the table or the rules in
-`shared/`, never in `src/shared.ts`. Every dependency is pinned to an exact version.
+`pnpm run build` writes `src/shared.ts` from [`shared/`](./shared) and then compiles. `pnpm run check` does that, and
+then runs [`checks/`](./typescript/checks): every outcome of the table, and every way a purchase can go wrong, against a
+stand-in seller on your own machine. A new outcome, or a mend, comes with a check that fails without it. Change the
+table or the rules in `shared/`, never in `src/shared.ts`. Every dependency is pinned to an exact version.
 
 ## The rules the code follows
 
@@ -31,15 +33,17 @@ pnpm run build
   developer's, so every default can be changed and every step can be used on its own.
 - **It never says that money did not move when it cannot know.** Whatever is not plain is `still-working`.
 - **It never signs twice for one acceptance.** A lost answer is followed by the same payment again.
+- **It pays no price that it has not shown.**
+- **It never sees a card number.** The developer's own payment client makes a card's payment.
 - **The flow knows no protocol and no rail.** What knows one is behind `PaymentProtocol`, and where H goes comes from
   `@integraledger/lcp` and `@integraledger/lcp-core`.
 
 ## Commits and the Developer Certificate of Origin
 
-Every commit is signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org): use
-`git commit -s`. On every push to `main`, CI reads every commit in `main`'s history and fails if one has no
-`Signed-off-by:` trailer, or if its message contains one of the strings the commit-message step in
-`.github/workflows/ci.yml` lists. Name a human co-author in the pull request's description.
+Every commit is signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org): use `git
+commit -s`. On every push to `main`, CI reads every commit in `main`'s history and fails if one has no `Signed-off-by:`
+trailer, or if its message contains one of the strings the commit-message step in `.github/workflows/ci.yml` lists. Name
+a human co-author in the pull request's description.
 
 ## Releases
 

@@ -13,7 +13,12 @@ export async function storeRequest(input: string | URL | Request, init?: Request
   return { method: request.method, url: request.url, headers: [...request.headers], body };
 }
 
-export function send(fetch: Fetch, request: StoredRequest, added: Record<string, string>, signal?: AbortSignal): Promise<Response> {
+export function send(
+  fetch: Fetch,
+  request: StoredRequest,
+  added: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
   const headers = new Headers(request.headers);
   for (const [name, value] of Object.entries(added)) headers.set(name, value);
   return fetch(request.url, {
@@ -29,7 +34,11 @@ export function send(fetch: Fetch, request: StoredRequest, added: Record<string,
  * Sends a request with no payment, and follows redirects as a browser does. It gives back the answer and the request
  * as it reached the address that answered, because the payment goes to that address with that request.
  */
-export async function sendFollowing(fetch: Fetch, first: StoredRequest, signal?: AbortSignal): Promise<{ response: Response; request: StoredRequest }> {
+export async function sendFollowing(
+  fetch: Fetch,
+  first: StoredRequest,
+  signal?: AbortSignal,
+): Promise<{ response: Response; request: StoredRequest }> {
   let request = first;
   for (let followed = 0; ; followed++) {
     const response = await send(fetch, request, {}, signal);
@@ -39,13 +48,16 @@ export async function sendFollowing(fetch: Fetch, first: StoredRequest, signal?:
     await response.body?.cancel();
     const to = new URL(location, request.url);
     const toGet =
-      (response.status === 303 && request.method !== "HEAD") || ((response.status === 301 || response.status === 302) && request.method === "POST");
+      (response.status === 303 && request.method !== "HEAD") ||
+      ((response.status === 301 || response.status === 302) && request.method === "POST");
     const otherHost = to.origin !== new URL(request.url).origin;
     request = {
       method: toGet ? "GET" : request.method,
       url: to.href,
       headers: request.headers.filter(
-        ([name]) => !(otherHost && ONLY_FOR_ONE_HOST.has(name.toLowerCase())) && !(toGet && name.toLowerCase().startsWith("content-")),
+        ([name]) =>
+          !(otherHost && ONLY_FOR_ONE_HOST.has(name.toLowerCase())) &&
+          !(toGet && name.toLowerCase().startsWith("content-")),
       ),
       body: toGet ? null : request.body,
     };
@@ -65,21 +77,38 @@ export async function readAtMost(response: Response, most: number): Promise<Uint
   return new Uint8Array(Buffer.concat(parts));
 }
 
-const LARGEST_REASON = 65_536;
+export type Json = Record<string, unknown>;
+export const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The reason in a JSON body, `reason` or else `error`, or undefined. It reads the body. */
-export async function reasonInBody(response: Response): Promise<string | undefined> {
-  const body = await readAtMost(response, LARGEST_REASON);
-  if (body === undefined) return undefined;
+/** A value that is a string with something in it. */
+export const textIn = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+
+function objectIn(text: string): Json | undefined {
   try {
-    const read: unknown = JSON.parse(new TextDecoder().decode(body));
-    if (typeof read !== "object" || read === null || Array.isArray(read)) return undefined;
-    const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
-    return text((read as Record<string, unknown>)["reason"]) ?? text((read as Record<string, unknown>)["error"]);
+    const read: unknown = JSON.parse(text);
+    return isObject(read) ? read : undefined;
   } catch {
     return undefined;
   }
 }
+
+/** The JSON object in a header's value, or undefined when there is none. */
+export const jsonIn = (value: string | null, encoding: "base64" | "base64url"): Json | undefined =>
+  value === null ? undefined : objectIn(Buffer.from(value, encoding).toString("utf8"));
+
+const LARGEST_WORDS = 65_536;
+
+/** The JSON object in an answer's body, or an empty one. It reads the body. */
+export async function jsonInBody(response: Response): Promise<Json> {
+  const body = await readAtMost(response, LARGEST_WORDS);
+  return (body === undefined ? undefined : objectIn(new TextDecoder().decode(body))) ?? {};
+}
+
+/** Why a seller answered as it did, in its own words: MPP's `detail`, or else a `reason` or an `error`. */
+export const reasonIn = (body: Json): string | undefined =>
+  textIn(body["detail"]) ?? textIn(body["reason"]) ?? textIn(body["error"]);
 
 /** What an error says, with what caused it: fetch puts the useful part in `cause`. */
 export function messageOf(error: unknown): string {

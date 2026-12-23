@@ -1,4 +1,4 @@
-import type { Option, Row, SignedPayment, Signer } from "./types.js";
+import type { Option, Signed, Signer } from "./types.js";
 
 /** What a seller's request for payment says of an agreement. */
 export type OfferRead =
@@ -7,37 +7,35 @@ export type OfferRead =
   | { is: "not-for-us"; reason: string }
   | { is: "offer"; h: Uint8Array; legalContextUrl: string; offer: unknown };
 
-/** What a seller's answer to a payment says. `row` is the row of the shared table. */
-export interface AnswerRead {
-  row: Extract<Row, "not-taken" | "seller-refused" | "still-working" | "proof-needed" | "stopped" | "settled" | "ended">;
-  reason?: string;
+/** What a protocol's own answer to a payment says, whatever the seller says beside it. */
+export interface Receipt {
+  /** `taken` and `refused` only where the protocol says it plainly: a payment that is merely slow is neither. */
+  payment?: "taken" | "refused";
   transaction?: string;
   network?: string;
-  goods?: "here" | "gone" | "not-ready";
-  /** The seller's offer for the same H, when the answer brings it again. */
-  offer?: unknown;
+  reason?: string;
 }
 
 /**
- * One payment protocol: how an offer is read, a payment is signed and sent, and an answer is understood. The flow knows
- * nothing of any protocol or rail but this. A payment may be added only where one signer's H can be paid once, because
- * the flow sends the same payment again whenever an answer is lost.
+ * One payment protocol: how an offer is read, a payment is signed, and a receipt is understood. The flow knows nothing
+ * of any protocol or rail but this. A payment may be added only where one signer's H can be paid once, because the flow
+ * sends the same payment again whenever an answer is lost.
  */
 export interface PaymentProtocol {
   name: string;
-  /** Whether a seller's answer is this protocol's request for payment. */
-  asksForPayment(response: Response): boolean;
   readOffer(response: Response): OfferRead;
   /** The ways to pay that can be used, in the seller's order, and why each of the others cannot. */
   options(offer: unknown): { usable: Option[]; unusable: string[] };
-  /** Signs a payment that carries H, usable until `until`, and reads H back from it. */
-  sign(signer: Signer, offer: unknown, option: Option, h: Uint8Array, until: Date): Promise<SignedPayment>;
   /** How long the offer lets a signature be used, in seconds. */
   usableSeconds(offer: unknown, option: Option): number;
-  /** The headers that present a payment. */
-  present(payment: SignedPayment): Record<string, string>;
-  /** `sentOnce`: this payment has been sent exactly once. */
-  readAnswer(response: Response, h: string, sentOnce: boolean): Promise<AnswerRead>;
-  /** The currency and decimals of a token, when the protocol itself lists it. */
-  currency(option: Option): { currency: string; decimals: number } | undefined;
+  /** Signs a payment that carries H, usable until `until`, reads H back from it, and gives what presents it. */
+  sign(signer: Signer, offer: unknown, option: Option, h: Uint8Array, until: Date): Promise<Signed>;
+  readReceipt(response: Response): Receipt;
 }
+
+export const sameOption = (a: Option, b: Option): boolean =>
+  a.network === b.network &&
+  a.asset.toLowerCase() === b.asset.toLowerCase() &&
+  a.amount === b.amount &&
+  a.payTo.toLowerCase() === b.payTo.toLowerCase() &&
+  a.agreesOnly === b.agreesOnly;

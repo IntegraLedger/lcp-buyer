@@ -551,12 +551,12 @@ jobs:
           echo "$(printf '%s\n' "$files" | wc -l) workspace file(s), typescript/'s and one in each folder its packages exclude: pnpm reads minimumReleaseAge 1440, trustPolicy no-downgrade and strictDepBuilds true in each, every override as an exact version or a removal below one, every catalog entry as an exact version, trustPolicyExclude unset, autoInstallPeers unset or false, and no pnpmfile, globalPnpmfile or configDependencies; each records build and skills decisions only as false, excludes from the age only exact @integraledger/<name>@<x.y.z> versions a lockfile installs, one to an entry or joined by \" || \" as pnpm writes them, pins overrides and catalog entries only to exact registry versions, removes a dependency only below an exact parent version, patches only exact versions from patches/ files git lists, sets autoInstallPeers only to false, and holds nothing else, a comment after a line included; the root's packages are relative globs; every manifest's overrides and resolutions are exact versions; every lockfile takes each package from the registry by its integrity and links only to a workspace package; every .npmrc holds only comments, registry=https://registry.npmjs.org/ and engine-strict=true; git lists no .pnpmfile.cjs or .pnpmfile.mjs; none of the $# workflow(s) sets pnpm's settings"
       - run: pnpm install --frozen-lockfile
         working-directory: typescript
-      - name: The build, which writes src/shared.ts from shared/ first
+      - name: The build, which writes src/shared.ts from shared/ first, and every outcome against a stand-in seller
         working-directory: typescript
-        run: pnpm run build
+        run: pnpm run check
       - name: Every export loads from the build
         working-directory: typescript
-        run: node -e 'for (const e of ["", "/x402", "/folder"]) import(`@integraledger/lcp-buyer${e}`).then((m) => console.log(e || "/", Object.keys(m).join(" ")))'
+        run: node -e 'for (const e of ["", "/folder"]) import(`@integraledger/lcp-buyer${e}`).then((m) => console.log(e || "/", Object.keys(m).join(" ")))'
 
   floor:
     runs-on: ubuntu-24.04
@@ -603,4 +603,4 @@ jobs:
           set -eu
           floor="$RUNNER_TEMP/node-floor/bin/node"
           test "$("$floor" --version)" = "v$(cat ../.node-version-floor)"
-          "$floor" -e 'for (const e of ["", "/x402", "/folder"]) import(`@integraledger/lcp-buyer${e}`).then((m) => console.log(e || "/", Object.keys(m).join(" ")))'
+          "$floor" -e 'for (const e of ["", "/folder"]) import(`@integraledger/lcp-buyer${e}`).then((m) => console.log(e || "/", Object.keys(m).join(" ")))'

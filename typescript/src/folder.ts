@@ -16,5 +16,7 @@ export function saveTo(folder: string): (record: PurchaseRecord) => Promise<void
 /** Every record in the folder, for `continue`. */
 export async function readFrom(folder: string): Promise<PurchaseRecord[]> {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".json"));
-  return Promise.all(names.map(async (name) => JSON.parse(await readFile(join(folder, name), "utf8")) as PurchaseRecord));
+  return Promise.all(
+    names.map(async (name) => JSON.parse(await readFile(join(folder, name), "utf8")) as PurchaseRecord),
+  );
 }

@@ -14,5 +14,7 @@ that exact document.
 6. If a purchase is not finished, continue that purchase. Asking again starts another one, which can pay twice.
 7. If a payment was not taken and the offer is still open, the same agreement can be accepted again.
 8. If a payment has stopped, paying again can pay twice. Contact the seller and give it H.
+9. A seller may ask for the agreement first and for the payment after it. Agreeing binds the buyer, though nothing is
+   paid yet. Compare the price with the agreement before you accept again, which pays it.
 
 Every answer says what happened (`outcome`), whether money may have moved (`money`), and what can be done next (`next`).

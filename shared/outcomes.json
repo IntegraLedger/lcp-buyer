@@ -3,9 +3,11 @@
   "outcomes": {
     "declined": { "word": "declined", "outcome": "seller-declined", "money": "not-moved", "next": "The seller did not sell. Read the reason. You can ask again later." },
     "offered": { "outcome": "agreement-offered", "offer": "open", "money": "not-moved", "next": "Read the agreement and the price. Accepting this agreement, named by its H, signs a payment and binds the buyer to it. Accept it or leave it." },
+    "agreed": { "word": "agreed", "outcome": "agreed", "offer": "open", "money": "not-moved", "next": "The agreement is made, and binds the buyer. Nothing has been paid. The prices are what the seller asks for now: compare them with the agreement. Accept the same agreement again to pay, or leave it." },
     "not-taken": { "word": "not-taken", "outcome": "payment-not-accepted", "offer": "open", "money": "not-taken", "next": "The payment was not taken, and the offer is still open. Read the reason. You can accept the same agreement again, which cannot pay twice, or leave it." },
     "seller-refused": { "word": "seller-refused", "outcome": "seller-declined", "offer": "open", "money": "not-taken", "next": "The seller's own server refused, and the payment was not taken. The offer is still open: you can accept the same agreement again, which cannot pay twice, or leave it." },
     "still-working": { "word": "still-working", "outcome": "still-working", "money": "may-have-moved", "next": "This purchase is not finished, and the money may have moved. Continue this purchase. Asking again starts a new purchase, which can pay twice. If it does not finish, contact the seller and give it H." },
+    "off-chain": { "word": "off-chain", "outcome": "still-working", "money": "may-have-moved", "next": "The seller has the payment in hand, and no public ledger shows it: only the seller can say what became of it. Continue this purchase. If it does not finish, contact the seller and give it H." },
     "proof-needed": { "word": "proof-needed", "outcome": "still-working", "money": "may-have-moved", "next": "The seller did not accept the proof that you hold the key that signed this payment. Check this machine's clock and that the signer is the one that paid, then continue this purchase. Asking again can pay twice." },
     "stopped": { "word": "stopped", "outcome": "stopped", "money": "may-have-moved", "next": "The payment has stopped at the seller, and the money may have moved. Contact the seller and give it H. You can continue this purchase later. Paying again can pay twice." },
     "settled": { "word": "settled", "outcome": "bought", "money": "moved", "next": "The purchase is done. Use the goods, and keep the agreement and H." },
@@ -20,6 +22,10 @@
   "additions": {
     "goods-gone": "The purchase is paid, and the seller no longer keeps the goods. Contact the seller and give it H.",
     "goods-not-ready": "The purchase is paid, and the seller has not released the goods yet. Continue this purchase to collect them.",
+    "agreement-first": "This signs the agreement alone. What you will owe is in the agreement: the seller asks for it next, and you see the price before you pay.",
+    "no-price": "The agreement is made, and binds the buyer. Nothing has been paid, and the seller has not asked for a payment here. Contact the seller and give it H. Asking again makes another agreement.",
+    "no-card": "The agreement is made, and binds the buyer. Nothing has been paid. The prices are what the seller asks for now, and this agent has no way to pay them: tell your developer that `card` is not set.",
+    "by-card": "No public ledger shows this payment: that it is not taken twice is the seller's to keep.",
     "payer-changed": "An earlier payment for this agreement, from another account, network or token, can still be used until its signature expires. If both are taken, this agreement is paid twice."
   }
 }
