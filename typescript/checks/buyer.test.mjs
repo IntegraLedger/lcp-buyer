@@ -107,6 +107,24 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
     assert.match(later.next, /has not released the goods yet/);
   });
 
+  for (const [protocol, status] of [
+    ["x402", 410],
+    ["mpp", 409],
+  ]) {
+    it(`${protocol}: the goods are gone, said by ${status} with no receipt: bought and paid, with the seller's reason, and no more is sent`, async (t) => {
+      const [reason, transaction] = ["the goods are no longer kept", `0x${"5".repeat(64)}`];
+      const answers = ({ pays }) => (pays ? say("settled", status, { reason, transaction }) : undefined);
+      const { seller, buyer, count } = await meet(t, { seller: { sells: "on-ledger" }, answers });
+      const { h } = await buyer.ask(`${seller.url}/${protocol}`);
+      const told = await buyer.accept(h);
+      assert.deepEqual([told.outcome, told.money, told.goods, told.reason], ["bought", "moved", "gone", reason]);
+      assert.equal(told.paidIn.transaction, transaction);
+      assert.deepEqual(await told.response.json(), { reason, transaction });
+      assert.match(told.next, /no goods left to collect here/);
+      assert.equal(count.TransferWithAuthorization, 1);
+    });
+  }
+
   it("the price has changed since it was shown: nothing is signed", async (t) => {
     const { seller, buyer, count } = await meet(t, { seller: { sells: "on-ledger", funded: false } });
     const { h } = await buyer.ask(`${seller.url}/mpp`);

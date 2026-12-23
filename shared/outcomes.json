@@ -37,7 +37,7 @@
     "still-working": "This purchase is not finished. Continue it. If it does not finish, contact the seller and give it H.",
     "stopped": "This purchase has stopped at the seller. Contact the seller and give it H. You can continue it later.",
     "bought": "The purchase is done. Use the goods, and keep the agreement and H.",
-    "goods-gone": "The purchase is done, and the seller no longer keeps the goods. Contact the seller and give it H.",
+    "goods-gone": "The purchase is done, and there are no goods left to collect here. Read the reason. Contact the seller and give it H.",
     "goods-not-ready": "The purchase is done, and the seller has not released the goods yet. Continue it to collect them.",
     "goods-not-given": "The purchase is done, and the goods did not come with this answer. Read the reason. Continue it to collect them.",
     "may-have-moved": "The money may have moved: asking again, or paying another way, can pay twice.",

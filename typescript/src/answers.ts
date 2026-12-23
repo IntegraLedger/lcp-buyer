@@ -22,8 +22,9 @@ export interface Answer {
 
 const isWord = (word: string): word is Word => Object.hasOwn(TABLE.payment, word);
 
+/** By MPP a 410 would say that nothing was settled, so there a 409 says that the goods are gone. */
 function goodsIn({ status }: Response): Bought["goods"] {
-  if (status === 410) return "gone";
+  if (status === 410 || status === 409) return "gone";
   if (status === 503) return "not-ready";
   return status < 400 ? "here" : "not-given";
 }
@@ -47,7 +48,14 @@ export async function readAnswer(
   const agrees = does === "agrees" && response.status >= 400;
   const word: Word | undefined =
     said !== null ? (isWord(said) ? said : undefined) : payment !== "taken" ? undefined : agrees ? "agreed" : "settled";
-  if (word === "settled") return { word, goods: goodsIn(response), ...given({ reference, network }) };
+  if (word === "settled") {
+    const goods = goodsIn(response);
+    if (goods === "here") return { word, goods, ...given({ reference, network }) };
+    // What is no goods can say why, and which payment settled the sale: an error of MPP's carries no receipt.
+    const body = await jsonInBody(response.clone(), signal);
+    const named = reference ?? textIn(body["transaction"]);
+    return { word, goods, ...given({ reason: written ?? reasonIn(body), reference: named, network }) };
+  }
 
   const body = await jsonInBody(word === "seller-refused" ? response.clone() : response, signal);
   const reason = written ?? reasonIn(body);

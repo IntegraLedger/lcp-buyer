@@ -230,7 +230,10 @@ export interface Agreed extends FromAccept {
 }
 export interface Bought extends FromAccept {
   outcome: "bought";
-  /** `here`: they are `response`. `gone`: no longer kept. `not-ready`: not released yet. `not-given`: `reason` says why. */
+  /**
+   * `here`: they are `response`. `gone`: the seller has none to give, or no more. `not-ready`: not released yet. `not-given`:
+   * not with this answer. `reason` says why, where the seller does.
+   */
   goods: "here" | "gone" | "not-ready" | "not-given";
   /** The seller's answer as it came, when there was one. A redirect is not followed. */
   response?: Response;

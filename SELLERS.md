@@ -16,7 +16,7 @@ One header, on the answer to a payment, says it in one word.
 | `off-chain` | A payment that no public ledger shows is in hand |
 | `proof-needed` | The same payment came again, and you ask for a proof of control that holds |
 | `stopped` | The payment has stopped |
-| `settled` | Settled by this buyer's payment. Status 410 when the goods are no longer kept, 503 when they are not released yet |
+| `settled` | Settled by this buyer's payment. Without the goods, status 503 when they are not released yet, and 410 when there are none to collect, or 409 by MPP, whose 410 says that nothing was settled; the body can say the `transaction` and the `reason` |
 | `ended` | Ended without this payment |
 
 **Say `not-taken` when you know that this very payment was not taken, and only then.** It is the one word that frees a buyer
