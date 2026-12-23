@@ -3,7 +3,7 @@ import { readAnswer, type Answer } from "./answers.js";
 import type { End, Wait } from "./end.js";
 import { messageOf, send, type Fetch } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
-import { answeredNow, sentAgain } from "./record.js";
+import { answeredNow, sentAgain, sentAt } from "./record.js";
 import { PROOF_HEADER, makeProof } from "./signatures.js";
 import { standing } from "./standing.js";
 import type { Price, PurchaseRecord, Signer } from "./types.js";
@@ -59,9 +59,9 @@ export async function sendUntilKnown(
       // what was answered is in doubt again, for a program can end before it knows.
       const kept = () => end.within(() => keep(record));
       if (known.answer === undefined && known.silence === undefined) await kept();
-      else if (!before.sent[at]!.unanswered && before.sent[at]!.word !== "settled") await kept().catch(() => {});
+      else if (!sentAt(before, at).unanswered && sentAt(before, at).word !== "settled") await kept().catch(() => {});
     }
-    const { headers: presents } = record.sent[at]!;
+    const { headers: presents } = sentAt(record, at);
     let answer: Answer | undefined;
     let response: Response | undefined;
     try {
@@ -71,7 +71,7 @@ export async function sendUntilKnown(
         headers[PROOF_HEADER] = await end.within(() => makeProof(signer, record.h, now));
       }
       const got = await end.within((signal) => send(fetch, record.request, headers, signal));
-      answer = await end.within((signal) => readAnswer(protocol, got, record.h, record.sent[at]!, signal));
+      answer = await end.within((signal) => readAnswer(protocol, got, record.h, sentAt(record, at), signal));
       response = got;
     } catch (error) {
       known = { ...known, silence: messageOf(error) };

@@ -8,7 +8,8 @@ export interface Signer {
   address: Hex;
   /** `smart`: the account is a contract, and says itself on its ledger whether a signature is its own. */
   type?: string;
-  // The typed data's shape is the caller's; a signer takes any.
+  // Each library's signer has a type of its own for the typed data, and all of them fit here.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   signTypedData(typedData: any): Promise<Hex>;
 }
 

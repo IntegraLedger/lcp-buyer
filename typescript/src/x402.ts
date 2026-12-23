@@ -41,7 +41,7 @@ function priceOf(requirement: PaymentRequirements): Price | string {
     return messageOf(error);
   }
   const contract = extra?.["verifyingContract"];
-  if (contract !== undefined && String(contract).toLowerCase() !== currency.toLowerCase()) {
+  if (contract !== undefined && textIn(contract)?.toLowerCase() !== currency.toLowerCase()) {
     return "it asks for a signature for a contract other than the token";
   }
   const why = whyNot({ amount, currency, to, seconds });

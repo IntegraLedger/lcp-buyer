@@ -1,13 +1,13 @@
 // The buyer's three calls: ask, accept, continue. They know no protocol and no ledger. What each answer says of the purchase
 // and of the money comes from standing.ts alone.
-import { decodeBase64, encodeBase64, hashAtr, readHashHex, writeHashHex } from "@integraledger/lcp-core";
+import { decodeBase64, encodeBase64, readHashHex, writeHashHex } from "@integraledger/lcp-core";
 import { LARGEST_AGREEMENT, agreementOf, fetchAgreement } from "./agreement.js";
 import type { Answer } from "./answers.js";
 import { payByCard, type Card } from "./card.js";
 import { End, WAIT, type Wait } from "./end.js";
-import { given, jsonInBody, reasonIn, sendFollowing, storeRequest, type Fetch } from "./http.js";
+import { given, jsonInBody, must, reasonIn, sendFollowing, storeRequest, type Fetch } from "./http.js";
 import { protocolNamed, protocolOf, readOffered, wanted } from "./offers.js";
-import { offeredAgain, recordIn, signedNow, together } from "./record.js";
+import { offeredAgain, recordIn, sentAt, signedNow, together } from "./record.js";
 import { sendUntilKnown, type Known } from "./sending.js";
 import { TABLE } from "./shared.js";
 import { standing, toSendAgain } from "./standing.js";
@@ -16,7 +16,6 @@ import type {
   Asked,
   Landed,
   Preference,
-  Price,
   PurchaseRecord,
   Sent,
   Sentence,
@@ -176,7 +175,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       request,
       agreement: { url: agreement.url, bytes: encodeBase64(agreement.bytes) },
       offer,
-      price: prices[0]!.id,
+      price: must(prices[0], "price").id,
       prices,
       sent: [],
     };
@@ -200,7 +199,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       next,
       h,
       agreement,
-      price: shown.find(({ id }) => id === purchase.record.price) ?? shown[0] ?? prices[0]!,
+      price: shown.find(({ id }) => id === purchase.record.price) ?? shown[0] ?? must(prices[0], "price"),
       prices: shown,
       answeredBy: request.url,
       record: structuredClone(purchase.record),
@@ -232,10 +231,10 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
     });
     const place = running.callers++;
     const told = await running.told;
-    if (!("response" in told) || told.response === undefined) return told;
+    if (!("response" in told)) return told;
     // A body is read once: the others' copies are made before the first caller has its own.
     if (place === 0) for (let i = 1; i < running.callers; i++) running.copies.push(told.response.clone());
-    return place === 0 ? told : { ...told, response: running.copies[place - 1]! };
+    return place === 0 ? told : { ...told, response: must(running.copies[place - 1], "copy of the answer") };
   }
 
   /** What an answer says, or what the record says where there is none. */
@@ -263,11 +262,14 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       case "agreed":
         return { ...told, outcome, offer: "open", prices };
       case "payment-not-accepted":
-        return { ...told, outcome, offer: offer!, prices };
+        return { ...told, outcome, offer: must(offer, "word on the offer"), prices };
       case "seller-declined":
         return { ...told, outcome, offer: "open", prices, ...given({ response }) };
       case "bought": {
-        const paid = record.sent.find(({ word }) => word === "settled")!;
+        const paid = must(
+          record.sent.find(({ word }) => word === "settled"),
+          "payment that settled the sale",
+        );
         const paidIn = paid.does === "pays" ? landed(paid) : undefined;
         const reference = paidIn ? undefined : paid.reference;
         return { ...told, outcome, goods, ...given({ paidIn, reference, response }) };
@@ -290,7 +292,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       wait: waiting(own.wait),
       end,
       signer: own.signer ?? buyer.signer,
-      protocol: protocolOf(purchase.record, purchase.record.sent[at]!),
+      protocol: protocolOf(purchase.record, sentAt(purchase.record, at)),
       // Under an agreement only what is asked for there is a price, and not the offer that led to it.
       pricesIn: ({ protocol, asks }: PurchaseRecord, answer: Answer) =>
         answer.offer === undefined || asks !== undefined
@@ -322,7 +324,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
     const price = record.prices.find(({ id }) => id === (own.pays ?? record.price));
     if (price === undefined) return tell(purchase, own);
     // The price as the seller's latest offer has it, and never for longer than was shown.
-    const seconds = Math.min(usableSeconds(price.seconds!), price.seconds!);
+    const shown = must(price.seconds, "end to the price");
+    const seconds = Math.min(usableSeconds(shown), shown);
     const until = new Date((Math.floor(clock() / 1000) + seconds) * 1000);
     const sign = (signer: Signer) =>
       protocolNamed(record.protocol).sign(signer, record.offer, price, readHashHex(record.h), until);

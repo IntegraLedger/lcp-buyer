@@ -63,7 +63,12 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
           mpp.decodeChallengeHeader(response.headers.get(mpp.HEADERS.challenge)),
         );
         const request = mpp.encodeRequest(requestFor(usdc("5000000")));
-        const challenge = { ...challengeFor(hash, "agreement", NETWORK, TOKEN), method: "evm", intent: "charge", request };
+        const challenge = {
+          ...challengeFor(hash, "agreement", NETWORK, TOKEN),
+          method: "evm",
+          intent: "charge",
+          request,
+        };
         const forged = mpp.placeLegalContext(challenge, hash, legalContextUrl);
         return say(undefined, 402, {}, { [mpp.HEADERS.challenge]: mpp.encodeChallengeHeader(forged) });
       },

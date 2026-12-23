@@ -67,7 +67,14 @@ export async function openSeller({
   const amountOf = (role) => (role === "agreement" ? "0" : seller.units);
 
   function challengeFor({ h, link }, role) {
-    const terms = { amount: amountOf(role), currency: TOKEN, recipient: ACCOUNT, network: NETWORK, decimals: 6, ...DOMAIN };
+    const terms = {
+      amount: amountOf(role),
+      currency: TOKEN,
+      recipient: ACCOUNT,
+      network: NETWORK,
+      decimals: 6,
+      ...DOMAIN,
+    };
     const request = mpp.encodeRequest(evm.requestFor(terms));
     const bound = evm.challengeFor(readHashHex(h), role, NETWORK, TOKEN);
     const challenge = { ...bound, method: "evm", intent: "charge", request, expires: expires() };

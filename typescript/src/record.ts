@@ -2,7 +2,7 @@
 // change gives a new record, one change later.
 import { canonicalJson, decodeBase64, hashAtr, writeHashHex } from "@integraledger/lcp-core";
 import type { Answer } from "./answers.js";
-import { given, isObject } from "./http.js";
+import { given, isObject, must } from "./http.js";
 import { protocolNamed } from "./offers.js";
 import type { Json, Price, PurchaseRecord, Sent, Signed, Word } from "./types.js";
 
@@ -53,13 +53,17 @@ export function together(held: PurchaseRecord, given: PurchaseRecord): PurchaseR
   return changed(held, { sent: [...known, ...unknown] });
 }
 
+/** What was sent first, second and so on, by its place in the record. */
+export const sentAt = ({ sent }: PurchaseRecord, at: number): Sent =>
+  must(sent[at], `payment at place ${at} of the record`);
+
 /** Something was signed. It counts as sent from now on, for a program can end before it knows. */
 export const signedNow = (record: PurchaseRecord, signed: Signed): PurchaseRecord =>
   changed(record, { sent: [...record.sent, { ...signed, unanswered: true, inHand: false }] });
 
 /** It is sent again: what had no answer until now was perhaps received. */
 export const sentAgain = (record: PurchaseRecord, at: number): PurchaseRecord => {
-  const { unanswered, inHand } = record.sent[at]!;
+  const { unanswered, inHand } = sentAt(record, at);
   return changed(record, withSent(record, at, { unanswered: true, inHand: inHand || unanswered }));
 };
 
@@ -85,13 +89,13 @@ const shortest = ({ sent, prices: before }: PurchaseRecord, prices: Price[]): Pr
 /** The seller made its offer again while it is open: that is what is shown now, and what `accept` takes. */
 export function offeredAgain(record: PurchaseRecord, offer: Json, made: Price[]): PurchaseRecord {
   const prices = shortest(record, made);
-  return changed(record, { offer, prices, price: prices[0]!.id });
+  return changed(record, { offer, prices, price: must(prices[0], "price").id });
 }
 
 /** The seller answered. `prices` is what it asks for now, when its answer says so. */
 export function answeredNow(record: PurchaseRecord, at: number, answer: Answer, prices?: Price[]): PurchaseRecord {
   const { word, reason, reference, network, asks, offer } = answer;
-  const before = record.sent[at]!;
+  const before = sentAt(record, at);
   const stays = before.word === "settled" && word !== "settled";
   const elsewhere = before.does === "agrees" ? elsewhereNow(record, before.elsewhere, word) : undefined;
   const { sent } = withSent(record, at, {

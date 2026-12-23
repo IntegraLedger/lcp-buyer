@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { knows, recordIn } from "./record.js";
 import type { PurchaseRecord } from "./types.js";
 
+const isNotThere = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
+
 /** What a file holds, or undefined when there is none. */
 async function recordAt(path: string): Promise<PurchaseRecord | undefined> {
-  const text = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
+  const text = await readFile(path, "utf8").catch((error: unknown) => {
+    if (isNotThere(error)) return undefined;
     throw error;
   });
   return text === undefined ? undefined : recordIn(JSON.parse(text));
@@ -42,8 +44,8 @@ export function saveTo(folder: string): (record: PurchaseRecord) => Promise<void
 
 /** Every record in the folder, and the names of the files that hold none this version can read. No folder yet holds nothing. */
 export async function readFrom(folder: string): Promise<{ records: PurchaseRecord[]; unreadable: string[] }> {
-  const names = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
+  const names = await readdir(folder).catch((error: unknown) => {
+    if (isNotThere(error)) return [];
     throw error;
   });
   const records: PurchaseRecord[] = [];

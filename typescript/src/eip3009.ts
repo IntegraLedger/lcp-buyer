@@ -4,6 +4,7 @@ import { canonicalJsonDigest, hashesEqual, writeHashHex } from "@integraledger/l
 import { buildAct, encodeSignedAct, readSignedAct, type Domain } from "@integraledger/lcp/rails/evm";
 import { findDefaultAsset } from "@x402/evm";
 import { formatUnits } from "viem";
+import { must } from "./http.js";
 import type { Hex, Price, Signer } from "./types.js";
 
 /** The hash that names a price. */
@@ -34,9 +35,7 @@ export function whyNot({
 /** The amount in words, for a token that x402 itself lists on that network. */
 export function textOf(network: string, token: string, amount: string): { text?: string } {
   const known = findDefaultAsset(token, network as `${string}:${string}`);
-  return known === undefined
-    ? {}
-    : { text: `${formatUnits(BigInt(amount), known.decimals)} ${known.symbol ?? known.name}` };
+  return known === undefined ? {} : { text: `${formatUnits(BigInt(amount), known.decimals)} ${known.symbol}` };
 }
 
 /**
@@ -62,10 +61,12 @@ export async function signAct(
     nonce,
   );
   const signed = encodeSignedAct(act, await signer.signTypedData(toSign));
-  const { hash, proved } = await readSignedAct(signed, price.network!);
+  const { hash, proved } = await readSignedAct(signed, must(price.network, "network of the price"));
   if (!hashesEqual(hash, nonce)) throw new Error("the signed payment does not carry H");
   if (!proved && signer.type !== "smart") {
-    throw new Error(`the signature is not made by the key of ${signer.address}, and its account is not said to be "smart"`);
+    throw new Error(
+      `the signature is not made by the key of ${signer.address}, and its account is not said to be "smart"`,
+    );
   }
   return signed;
 }

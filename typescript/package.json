@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "build": "node generate.mjs && tsc -p tsconfig.json",
-    "check": "pnpm run build && node --test checks/"
+    "check": "pnpm run build && eslint --max-warnings=0 src && prettier --check --log-level=warn src checks example *.mjs && node --test checks/"
   },
   "dependencies": {
     "@integraledger/lcp": "0.10.0",
@@ -46,7 +46,10 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "eslint": "10.17.0",
     "mppx": "0.23.8",
-    "typescript": "7.0.2"
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0"
   }
 }
