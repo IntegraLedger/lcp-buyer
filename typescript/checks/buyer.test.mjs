@@ -165,7 +165,8 @@ describe("paying by card", { concurrency: true }, () => {
     assert.match(asked.next, /pays nothing yet/);
     const first = await buyer.accept(asked.h);
     is(first, "agreed", "open", "not-moved");
-    const [{ id, request, ...price }] = first.prices;
+    const [{ id, request, seconds, ...price }] = first.prices;
+    assert.ok(seconds > 55 && seconds <= 61, `${seconds}`);
     assert.deepEqual(price, {
       amount: "500",
       currency: "usd",
@@ -195,7 +196,7 @@ describe("paying by card", { concurrency: true }, () => {
     const { seller, buyer, h, first, count } = await agreed(t);
     const again = await buyer.accept(h);
     is(again, "agreed", "open", "not-moved");
-    assert.deepEqual(again.prices, first.prices);
+    assert.equal(again.prices[0].id, first.prices[0].id);
     seller.cents = "700";
     assert.equal((await buyer.accept(h)).prices[0].amount, "700");
     assert.deepEqual([count.card, count.TransferWithAuthorization, seller.charges], [0, 1, 0]);

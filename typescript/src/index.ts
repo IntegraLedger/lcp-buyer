@@ -11,6 +11,7 @@ export { readAnswer, type Answer } from "./answers.js";
 export { payByCard, readAsks } from "./card.js";
 export { mpp } from "./mpp.js";
 export { readOffered, type Offered } from "./offers.js";
+export { knows } from "./record.js";
 export type { OfferRead, PaymentProtocol, Receipt } from "./protocol.js";
 export {
   PROOF_HEADER,

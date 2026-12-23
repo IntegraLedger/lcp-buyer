@@ -123,6 +123,15 @@ describe("how a purchase stands", () => {
   holds("nothing more can be signed while a payment is in doubt, or was taken", (record, { offer }) => {
     return offer !== "open" || payments(record).every((one) => fateOf(one) === "refused");
   });
+  holds(
+    "an agreement that is said to be settled, and a payment under it was asked for or in hand: the money moved",
+    (record, { money }) => {
+      const { sent, said, asks } = record;
+      const paid = sent.some((one) => one.word === "settled" && one.does === "agrees");
+      const owed = asks !== undefined || sent.some(({ elsewhere }) => elsewhere !== undefined);
+      return said?.word !== "settled" || !paid || !owed || money === "moved";
+    },
+  );
   holds("a payment whose last sending had no answer is in doubt, unless it was taken before", ({ sent }) =>
     sent.every((one) => one.does === "agrees" || !one.unanswered || fateOf(one) !== "refused"),
   );

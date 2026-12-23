@@ -14,6 +14,9 @@ Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the c
 - **MPP:** the `evm` method's `charge`, beside x402's `exact`.
 - **Every price a buyer can take is in `prices`,** with the seller's whole request, and an `id` that `accept` takes as `pays`.
 - `standing(record)`: how a purchase stands, from its record alone.
+- The option `records`: purchases that were saved before, so that `ask` knows of them after a restart.
+- `knows(record, kept)`: whether a record may take the place of another. `saveTo` asks it, and never writes over a payment that
+  the new record does not know.
 - The outcome `agreed`, and the words `agreed` and `off-chain` of `LCP-Outcome`.
 - `agreedIn`, `paidIn` and `reference`, which say where the agreement and the payment stand; and `goods: "not-given"`.
 - `signUnderAgreement`, `digestOfCredential` and `digestOfName`, for a seller or a flow of your own.
@@ -22,7 +25,7 @@ Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the c
 ### Changed
 
 - `save` is given the record after each answer too, and not only when something was signed.
-- `readFrom` gives `{ records, unreadable }`, and holds nothing when there is no folder yet.
+- `readFrom` gives `{ records, unreadable }`, and holds nothing when there is no folder yet. A record of 0.1.0 is `unreadable`.
 - `accept` and `continue` take no `networks`, `tokens` or `choose` of their own: name the price in `pays`.
 - `price` has `currency`, `to` and `seconds`; `asset` and `payTo` are gone.
 - `bought` gives `paidIn` in place of `transaction` and `network`, and stays `bought` whatever the seller says later.

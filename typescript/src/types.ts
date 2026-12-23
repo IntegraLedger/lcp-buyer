@@ -48,7 +48,7 @@ export interface Price {
   method?: string;
   /** `charge` for one payment. Anything else, such as `subscription`, is explained by `request`. */
   intent: string;
-  /** How long a signature for it can be used, in seconds. Nothing is signed for longer than was shown. */
+  /** How long a payment of it can be used, in seconds. A card's is the seller's request to end; a signature never lives longer. */
   seconds?: number;
   /** It pays nothing and makes the agreement alone. The seller asks for its payment once the agreement stands. */
   agreesOnly: boolean;
@@ -90,8 +90,8 @@ export interface Signed {
   price: Price;
   headers: Record<string, string>;
   signer: string;
-  /** When it stops being usable, in UTC. */
-  until: string;
+  /** When it stops being usable, in UTC. Absent for a card whose request does not say. */
+  until?: string;
 }
 
 /** Something signed and sent, and what became of it. Facts alone. */
@@ -131,7 +131,7 @@ export interface PurchaseRecord {
   agreement: { url: string; bytes: string };
   /** The seller's offer in its protocol's own form. */
   offer: unknown;
-  /** The price that `ask` showed first, which `accept` takes when it names none. */
+  /** The first of the prices that `ask` showed last, which `accept` takes when it names none. */
   price: string;
   /** What the seller asks for now, as it was shown last. */
   prices: Price[];

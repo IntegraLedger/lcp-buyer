@@ -26,6 +26,12 @@ import type { Agreement, Price, PurchaseRecord, Signed, Signer } from "./types.j
  */
 export type Card = (asked: Response, purchase: { h: string; price: Price; agreement: Agreement }) => Promise<string>;
 
+/** When a challenge ends, or undefined when it does not say. */
+const endOf = ({ expires }: Challenge): number | undefined => {
+  const at = Date.parse(expires ?? "");
+  return Number.isNaN(at) ? undefined : at;
+};
+
 /** A challenge as a price, or undefined when it asks for no whole amount in a currency. */
 function priceOf(challenge: Challenge): Price | undefined {
   const { method, intent, realm, header = HEADERS.credential } = challenge;
@@ -33,7 +39,8 @@ function priceOf(challenge: Challenge): Price | undefined {
     const request = decodeRequest(challenge.request);
     const { amount, currency, recipient, methodDetails } = request;
     if (typeof amount !== "string" || !/^[0-9]+$/.test(amount) || typeof currency !== "string") return undefined;
-    const to = textIn(recipient) ?? (isObject(methodDetails) ? textIn(methodDetails["networkId"]) : undefined);
+    // A processor's account is whom a payment client pays, whatever name stands beside it.
+    const to = (isObject(methodDetails) ? textIn(methodDetails["networkId"]) : undefined) ?? textIn(recipient);
     // Without the challenge's own id and end, which are new each time it is asked.
     const id = nameOf({ protocol: "mpp", method, intent, realm, request });
     return {
@@ -54,12 +61,15 @@ function priceOf(challenge: Challenge): Price | undefined {
 
 /** What a seller asks for in its answer to an agreement. It may ask for nothing that can be read here. */
 export function readAsks(response: Response): { asks: NonNullable<PurchaseRecord["asks"]>; prices: Price[] } {
+  const date = Date.parse(response.headers.get("date") ?? "");
+  const now = Number.isNaN(date) ? Date.now() : date;
   const asked = challengesIn(response).challenges.flatMap((challenge) => {
     const price = priceOf(challenge);
-    return price === undefined ? [] : [{ challenge, price }];
+    const end = endOf(challenge);
+    const seconds = end === undefined ? undefined : Math.floor((end - now) / 1000);
+    return price === undefined ? [] : [{ challenge, price: { ...price, ...given({ seconds }) } }];
   });
-  const ends = asked.flatMap(({ challenge: { expires } }) => (expires === undefined ? [] : [Date.parse(expires)]));
-  const first = Math.min(...ends.filter((at) => !Number.isNaN(at)));
+  const first = Math.min(...asked.map(({ challenge }) => endOf(challenge) ?? Infinity));
   return {
     asks: {
       challenges: asked.map(({ challenge }) => encodeChallengeHeader(challenge)).join(", "),
@@ -86,7 +96,7 @@ export async function payByCard(
   price: Price,
   agreement: Agreement,
 ): Promise<Signed> {
-  const { h, asks, request, sent } = record;
+  const { h, asks, request } = record;
   const asked = challengesIn(answerWith(asks?.challenges ?? "", request.url)).challenges.find(
     (one) => priceOf(one)?.id === price.id,
   );
@@ -96,6 +106,7 @@ export async function payByCard(
   if (echoed(credential.challenge) !== echoed(asked)) {
     throw new Error("the payment that `card` gave is not for the price that was accepted, so nothing was sent");
   }
+  const end = endOf(asked);
   return {
     does: "pays-by-card",
     price,
@@ -103,7 +114,7 @@ export async function payByCard(
       [price.header]: value,
       [UNDER_AGREEMENT_HEADER]: await signUnderAgreement(signer, h, digestOfCredential(credential)),
     },
-    until: asked.expires ?? sent[0]!.until,
+    ...given({ until: end === undefined ? undefined : new Date(end).toISOString() }),
     signer: signer.address,
   };
 }

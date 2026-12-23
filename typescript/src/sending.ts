@@ -55,13 +55,11 @@ export async function sendUntilKnown(
     if (again) {
       const before = record;
       record = sentAgain(record, at);
-      // A payment that was plainly refused is in doubt from here on, and a program can end before it knows.
-      if (!before.sent[at]!.unanswered && record.sent[at]!.word !== "settled") {
-        const kept = end.within(() => keep(record));
-        // Nothing was sent by this call yet, so a failure can still be thrown.
-        if (known.answer === undefined && known.silence === undefined) await kept;
-        else await kept.catch(() => {});
-      }
+      // Before anything is sent the store is asked, for another process may have gone on with this purchase. Later it is told when
+      // what was answered is in doubt again, for a program can end before it knows.
+      const kept = () => end.within(() => keep(record));
+      if (known.answer === undefined && known.silence === undefined) await kept();
+      else if (!before.sent[at]!.unanswered && before.sent[at]!.word !== "settled") await kept().catch(() => {});
     }
     const { does, headers: presents } = record.sent[at]!;
     let answer: Answer | undefined;

@@ -60,11 +60,14 @@ export function standing(record: PurchaseRecord, options: StandingOptions = {}):
     return { outcome: atWork ? "still-working" : "stopped" };
   })();
 
-  // A payment on a ledger lives as long as its signature, whatever the seller says of it. Those of one key in one token stand
-  // for one another, so what was taken in one way ends the others of that way.
+  // What was signed can be used until its end, whatever the seller says of it. On a ledger, what one key signed in one token
+  // stands for one another, so what was taken in one way ends the others of that way.
   const way = ({ signer, price }: Sent) => `${signer} ${price.network} ${price.currency}`.toLowerCase();
-  const done = new Set(payments.filter((one) => fateOf(one) === "taken").map(way));
-  const usable = payments.filter((one) => one.does === "pays" && Date.parse(one.until) > now && !done.has(way(one)));
+  const done = new Set(payments.filter((one) => one.does === "pays" && fateOf(one) === "taken").map(way));
+  const usable = payments.filter(
+    (one) =>
+      one.does !== "agrees" && fateOf(one) !== "taken" && !done.has(way(one)) && Date.parse(one.until ?? "") > now,
+  );
   const until = usable
     .map((one) => one.until)
     .sort()

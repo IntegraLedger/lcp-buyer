@@ -7,7 +7,7 @@ import { payByCard, type Card } from "./card.js";
 import { End, WAIT, type Wait } from "./end.js";
 import { given, jsonInBody, reasonIn, sendFollowing, storeRequest, type Fetch } from "./http.js";
 import { protocolNamed, protocolOf, readOffered, wanted } from "./offers.js";
-import { isLater, signedNow } from "./record.js";
+import { offeredAgain, recordIn, signedNow, together } from "./record.js";
 import { sendUntilKnown, type Known } from "./sending.js";
 import { TABLE } from "./shared.js";
 import { standing, toSendAgain } from "./standing.js";
@@ -33,9 +33,12 @@ export interface BuyerOptions extends Preference {
   wait?: Partial<Wait>;
   /**
    * Given a purchase's record each time something was signed for it, before that is sent, and again after each answer. When it
-   * fails before something is sent, nothing is sent.
+   * fails before something is sent, nothing is sent. One of your own should fail when what it keeps of the purchase holds
+   * something that the new record does not know: `knows(record, kept)`.
    */
   save?: (record: PurchaseRecord) => void | Promise<void>;
+  /** Records that were saved before, so that this buyer knows of those purchases. Nothing is sent for them. */
+  records?: PurchaseRecord[];
   /** The largest agreement read, in bytes. 1 MB when absent. */
   largestAgreement?: number;
   /** Whether an agreement is fetched from a link that is not `https`. LCP requires `https`. */
@@ -57,7 +60,7 @@ export interface ContinueOptions {
   signal?: AbortSignal;
 }
 export interface AcceptOptions extends ContinueOptions {
-  /** The `id` of the price to pay. On a ledger, the price that `ask` showed first when absent. By card it must be given. */
+  /** The `id` of the price to pay. On a ledger, the first that `ask` showed last when absent. By card it must be given. */
   pays?: string | undefined;
   /** Another way to pay by card than the buyer's. */
   card?: Card;
@@ -177,12 +180,18 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       prices,
       sent: [],
     };
-    // A purchase that has begun is never replaced: the seller may offer the same agreement twice.
+    // A purchase that has begun is never replaced: the seller may offer the same agreement twice. While it is open and nothing
+    // was agreed, what is offered now is what `accept` takes.
     const held = purchases.get(h);
-    const begun = held !== undefined && (held.running !== undefined || held.record.sent.length > 0);
-    if (!begun) purchases.set(h, { record });
-    const purchase = purchases.get(h)!;
+    const purchase = held?.running || held?.record.sent.length ? held : { record };
+    purchases.set(h, purchase);
+    const isOpen = standing(purchase.record).offer === "open" && purchase.record.asks === undefined;
+    if (isOpen && purchase === held && !held.running && held.record.protocol === protocol.name) {
+      // Kept too, so that a restart goes by what was shown last. A store that fails is asked again before anything is sent.
+      await end.within(() => keep(held, offeredAgain(held.record, offer, prices))).catch(() => {});
+    }
     const { money, next } = standing(purchase.record, { now: clock(), words });
+    const shown = purchase.record.prices;
     return {
       outcome: "agreement-offered",
       offer: "open",
@@ -191,14 +200,14 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       next,
       h,
       agreement,
-      price: prices[0]!,
-      prices,
+      price: shown.find(({ id }) => id === purchase.record.price) ?? shown[0] ?? prices[0]!,
+      prices: shown,
       answeredBy: request.url,
       record: structuredClone(purchase.record),
     };
   }
 
-  /** The purchase meant. Of a record that is given and one in memory, the later is taken. */
+  /** The purchase meant. A record that is given and one in memory are taken together: nothing signed is forgotten. */
   function find(which: string | PurchaseRecord): Purchase {
     if (typeof which === "string") {
       const held = purchases.get(which.toLowerCase());
@@ -206,17 +215,12 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
         throw new Error(`there is no purchase with the H ${which} here: ask first, or give its record`);
       return held;
     }
-    if (which?.version !== 2)
-      throw new Error("this is not a purchase record that this version of the package can read");
-    protocolNamed(which.protocol);
-    if (writeHashHex(hashAtr(decodeBase64(which.agreement.bytes))) !== which.h) {
-      throw new Error("the record's agreement is not the one its H names");
-    }
-    const held = purchases.get(which.h);
-    if (held !== undefined && (held.running !== undefined || !isLater(which, held.record))) return held;
-    const later: Purchase = { record: structuredClone(which) };
-    purchases.set(which.h, later);
-    return later;
+    const given = structuredClone(recordIn(which));
+    const held = purchases.get(given.h);
+    if (held?.running) return held;
+    const purchase = { record: held === undefined ? given : together(held.record, given) };
+    purchases.set(given.h, purchase);
+    return purchase;
   }
 
   /** One run for a purchase at a time: a second call while one is running is given the same outcome, and the goods too. */
@@ -334,7 +338,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       const agreement = sent.findLastIndex(({ does }) => does === "agrees");
       const known = await follow(purchase, agreement, own, end);
       // What the seller has just asked for is good, whatever this machine's clock says of its end.
-      if (own.pays === undefined || known.answer?.word !== "agreed") return tell(purchase, own, known);
+      const isOpen = known.answer?.word === "agreed" && standing(purchase.record).offer === "open";
+      if (own.pays === undefined || !isOpen) return tell(purchase, own, known);
     }
     const { record } = purchase;
     const price = record.prices.find(({ id }) => id === own.pays);
@@ -364,6 +369,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       return tell(purchase, options, await follow(purchase, at, options, end));
     });
   }
+
+  for (const record of buyer.records ?? []) find(record);
 
   return {
     ask,
