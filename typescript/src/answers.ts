@@ -34,13 +34,15 @@ function goodsIn({ status }: Response): Bought["goods"] {
  * read, and whatever is not plain is `still-working`. There a refusal is plain only when every earlier sending was
  * answered: otherwise the first may be the reason for it.
  *
- * It reads the body, but for the two answers whose body is the seller's own: what was bought, and the seller's refusal.
+ * It reads the body, but for the two answers whose body is the seller's own: what was bought, and the seller's refusal. `now`
+ * is the present time in milliseconds, for a seller that does not say when it answered.
  */
 export async function readAnswer(
   protocol: PaymentProtocol,
   response: Response,
   h: string,
   { does, inHand }: Sent,
+  now = Date.now(),
   signal?: AbortSignal,
 ): Promise<Answer> {
   const said = response.headers.get(TABLE.header);
@@ -63,7 +65,7 @@ export async function readAnswer(
   if (word === "agreed" && does !== "pays") {
     return {
       word,
-      ...readAsks(response),
+      ...readAsks(response, now),
       ...given({
         reason,
         reference: does === "agrees" ? (reference ?? textIn(body["agreement"])) : undefined,
@@ -71,7 +73,7 @@ export async function readAnswer(
       }),
     };
   }
-  const read = protocol.readOffer(response);
+  const read = protocol.readOffer(response, now);
   const offer = read.is === "offer" && writeHashHex(read.h) === h ? read.offer : undefined;
   if (word !== undefined) return { word, ...given({ reason, offer }) };
   if (said !== null) {

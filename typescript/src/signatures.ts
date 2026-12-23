@@ -33,7 +33,7 @@ export async function makeProof(signer: Signer, h: string, at: Date): Promise<st
   return encodeBase64(new TextEncoder().encode(JSON.stringify(proof)));
 }
 
-/** The header that puts a payment under an agreement: standard base64 of the signature's 65 bytes. */
+/** The header that puts a payment under an agreement: standard base64 of the signature's bytes. */
 export const UNDER_AGREEMENT_HEADER = "LCP-Payment-Signature";
 
 /**

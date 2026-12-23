@@ -46,12 +46,15 @@ export type Offered =
   | { is: "cannot-pay"; reason: string }
   | { is: "offer"; protocol: PaymentProtocol; h: Uint8Array; legalContextUrl: string; offer: Json; prices: Price[] };
 
-/** Reads a seller's request for payment, by the first protocol that has a price this buyer pays. */
-export function readOffered(response: Response, preference: Preference): Offered {
+/**
+ * Reads a seller's request for payment, by the first protocol that has a price this buyer pays. `now` is the present time in
+ * milliseconds, for a seller that does not say when it answered.
+ */
+export function readOffered(response: Response, preference: Preference, now = Date.now()): Offered {
   const reasons: string[] = [];
   let broken: string | undefined;
   for (const protocol of PROTOCOLS) {
-    const read = protocol.readOffer(response);
+    const read = protocol.readOffer(response, now);
     if (read.is === "broken") broken ??= read.reason;
     if (read.is === "not-for-us") reasons.push(read.reason);
     if (read.is !== "offer") continue;

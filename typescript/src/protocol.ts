@@ -23,7 +23,8 @@ export interface Receipt {
  */
 export interface PaymentProtocol {
   name: string;
-  readOffer(response: Response): OfferRead;
+  /** `now` is the present time in milliseconds, for a seller that does not say when it answered. */
+  readOffer(response: Response, now: number): OfferRead;
   /** The prices that can be paid here, in the seller's order, and why each of the others cannot. */
   prices(offer: unknown): { payable: Price[]; unpayable: string[] };
   /** Signs a payment that carries H, usable until `until`, reads H back from it, and gives what presents it. */

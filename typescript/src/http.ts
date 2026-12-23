@@ -129,3 +129,9 @@ export function messageOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.cause === undefined ? error.message : `${error.message}: ${messageOf(error.cause)}`;
 }
+
+/** When the seller answered, in milliseconds: by its own clock where it says so, and else `now`. */
+export function answeredAt(response: Response, now: number): number {
+  const date = Date.parse(response.headers.get("date") ?? "");
+  return Number.isNaN(date) ? now : date;
+}

@@ -599,6 +599,21 @@ describe("what is paid was shown", { concurrency: true, timeout: LIMIT }, () => 
       });
     }
   }
+
+  it("a seller that does not say when it answers: what it asks for is shown by the developer's clock", async (t) => {
+    const undated = async ({ go }) => {
+      const { status, headers, body } = await go();
+      const kept = new Headers(headers);
+      kept.delete("date");
+      return new Response(body, { status, headers: kept });
+    };
+    const clock = () => Date.now() - 20_000;
+    const { seller, buyer } = await meet(t, { seller: onLedger, answers: undated, clock });
+    const { price } = await buyer.ask(`${seller.url}/mpp`);
+    assert.ok(price.seconds > 75 && price.seconds <= 80, `${price.seconds}`);
+    const { first } = await agreed(t, { answers: undated, clock });
+    assert.ok(first.prices[0].seconds > 75 && first.prices[0].seconds <= 80, `${first.prices[0].seconds}`);
+  });
 });
 
 describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {

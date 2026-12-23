@@ -4,7 +4,6 @@ import { hashesEqual } from "@integraledger/lcp-core";
 import {
   INTENT,
   METHOD,
-  PAYLOAD_TYPE,
   challengeFor,
   domainOf,
   nonceFor,
@@ -23,7 +22,7 @@ import {
 } from "@integraledger/lcp/protocols/mpp";
 import { challengesIn } from "./challenges.js";
 import { nameOf, signAct, textOf, whyNot } from "./eip3009.js";
-import { given, isObject, jsonIn, messageOf, textIn } from "./http.js";
+import { answeredAt, given, jsonIn, messageOf, textIn } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
 import type { Price } from "./types.js";
 
@@ -51,8 +50,6 @@ function priceOf(challenge: Challenge, at: string): { price: Price; role: Role }
     const seconds = expires === undefined ? NO_EXPIRY : Math.floor((Date.parse(expires) - Date.parse(at)) / 1000);
     const why = whyNot({ amount, currency, to, seconds });
     if (why !== undefined) return why;
-    const types: unknown = isObject(request["methodDetails"]) ? request["methodDetails"]["credentialTypes"] : undefined;
-    if (Array.isArray(types) && !types.includes(PAYLOAD_TYPE)) return `it takes no ${PAYLOAD_TYPE}, which carries H`;
     // The nonce is made from the challenge's id and realm: only an id and a realm made from H give one that shows it.
     const { hash } = readChallenge(challenge);
     const role = (["charge", "agreement"] as const).find((one) => {
@@ -89,7 +86,7 @@ const pricesOf = (offer: unknown) => {
 export const mpp: PaymentProtocol = {
   name: "mpp",
 
-  readOffer(response) {
+  readOffer(response, now) {
     const { challenges: all, unreadable } = challengesIn(response);
     const challenges = all.filter(({ opaque }) => hasLegalContext(opaque));
     if (challenges.length === 0 && unreadable.some(({ opaque }) => hasLegalContext(opaque))) {
@@ -102,8 +99,7 @@ export const mpp: PaymentProtocol = {
       if (others.some((one) => !hashesEqual(one.hash, h) || one.legalContextUrl !== legalContextUrl)) {
         return { is: "broken", reason: "the seller's challenges name more than one agreement" };
       }
-      const date = Date.parse(response.headers.get("date") ?? "");
-      const at = new Date(Number.isNaN(date) ? Date.now() : date).toISOString();
+      const at = new Date(answeredAt(response, now)).toISOString();
       return { is: "offer", h, legalContextUrl, offer: { challenges, at } satisfies Offer };
     } catch (error) {
       return { is: "broken", reason: `the offer's legal context is broken: ${messageOf(error)}` };

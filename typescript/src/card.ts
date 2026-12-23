@@ -10,7 +10,7 @@ import {
 } from "@integraledger/lcp/protocols/mpp";
 import { challengesIn } from "./challenges.js";
 import { nameOf } from "./eip3009.js";
-import { given, isObject, textIn } from "./http.js";
+import { answeredAt, given, isObject, textIn } from "./http.js";
 import { UNDER_AGREEMENT_HEADER, digestOfCredential, signUnderAgreement } from "./signatures.js";
 import type { Agreement, Price, PurchaseRecord, Signed, Signer } from "./types.js";
 
@@ -59,14 +59,19 @@ function priceOf(challenge: Challenge): Price | undefined {
   }
 }
 
-/** What a seller asks for in its answer to an agreement. It may ask for nothing that can be read here. */
-export function readAsks(response: Response): { asks: NonNullable<PurchaseRecord["asks"]>; prices: Price[] } {
-  const date = Date.parse(response.headers.get("date") ?? "");
-  const now = Number.isNaN(date) ? Date.now() : date;
+/**
+ * What a seller asks for in its answer to an agreement. It may ask for nothing that can be read here. `now` is the present
+ * time in milliseconds, for a seller that does not say when it answered.
+ */
+export function readAsks(
+  response: Response,
+  now = Date.now(),
+): { asks: NonNullable<PurchaseRecord["asks"]>; prices: Price[] } {
+  const at = answeredAt(response, now);
   const asked = challengesIn(response).challenges.flatMap((challenge) => {
     const price = priceOf(challenge);
     const end = endOf(challenge);
-    const seconds = end === undefined ? undefined : Math.floor((end - now) / 1000);
+    const seconds = end === undefined ? undefined : Math.floor((end - at) / 1000);
     return price === undefined ? [] : [{ challenge, price: { ...price, ...given({ seconds }) } }];
   });
   const first = Math.min(...asked.map(({ challenge }) => endOf(challenge) ?? Infinity));

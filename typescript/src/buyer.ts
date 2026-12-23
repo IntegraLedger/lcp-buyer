@@ -1,5 +1,5 @@
-// The buyer's three calls: ask, accept, continue. They know no protocol and no ledger. What each answer says of the purchase
-// and of the money comes from standing.ts alone.
+// The buyer's three calls: ask, accept, continue. They know no ledger, and no protocol by its name. What each answer says of the
+// purchase and of the money comes from standing.ts alone.
 import { decodeBase64, encodeBase64, readHashHex, writeHashHex } from "@integraledger/lcp-core";
 import { LARGEST_AGREEMENT, agreementOf, fetchAgreement } from "./agreement.js";
 import type { Answer } from "./answers.js";
@@ -138,7 +138,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       const reason = (await read) ?? `the seller answered ${response.status}`;
       return { outcome: "seller-declined", ...nothing, next: say("seller-declined"), reason, response };
     }
-    const offered = readOffered(response, buyer);
+    const offered = readOffered(response, buyer, clock());
     if (offered.is === "no-agreement")
       return { outcome: "no-agreement", ...nothing, next: say("no-agreement"), response };
     void response.body?.cancel();

@@ -71,7 +71,7 @@ export async function sendUntilKnown(
         headers[PROOF_HEADER] = await end.within(() => makeProof(signer, record.h, now));
       }
       const got = await end.within((signal) => send(fetch, record.request, headers, signal));
-      answer = await end.within((signal) => readAnswer(protocol, got, record.h, sentAt(record, at), signal));
+      answer = await end.within((signal) => readAnswer(protocol, got, record.h, sentAt(record, at), clock(), signal));
       response = got;
     } catch (error) {
       known = { ...known, silence: messageOf(error) };

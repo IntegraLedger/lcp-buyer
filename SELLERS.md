@@ -30,11 +30,22 @@ Without the header, the protocol's own receipt is read, and whatever it does not
 
 A buyer sends the same payment again whenever an answer is lost. Answer it as the first time, and take it once.
 
+With `agreed`, the body can say the `agreement`: the name of the agreement's transaction, where no receipt of the protocol's
+own does.
+
+## An agreement that comes before the price
+
+Where the charge cannot carry H, as a card's cannot, the agreement is signed first, as a payment of its own. **Ask for
+nothing in it: an amount of `0`.** That is how a buyer tells it from the price, since x402 has no word for the difference.
+A buyer that signs any other amount believes that it has paid.
+
 ## A price
 
 A buyer is shown your whole request and accepts it by its hash. Only what is new at each asking is left out of that hash: a
 challenge's `expires`, x402's `maxTimeoutSeconds`, and the `id` of a request made under an agreement. So write a request the
 same way each time: anything else that is new in it, such as a time, is a new price, and has to be accepted anew.
+
+A challenge on a ledger that does not say when it ends is signed for 300 seconds.
 
 ## The proof of control
 
