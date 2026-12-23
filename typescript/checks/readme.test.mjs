@@ -2,7 +2,8 @@
 // addresses are answered here, and nothing in a sample is changed.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,9 +20,10 @@ let folder;
 /** Runs a sample in a folder, with lines of ours after it. `https://seller.example` is the seller, and /token makes a token. */
 async function runSample(name, seller, more = "") {
   const text = await readFile(join(folder, `${name}.ts`), "utf8");
-  await writeFile(join(folder, `run-${name}.ts`), `import "./addresses.mjs";\n${text}\n${more}`);
+  const file = join(folder, `run-${randomUUID()}.ts`);
+  await writeFile(file, `import "./addresses.mjs";\n${text}\n${more}`);
   const env = { ...process.env, BUYER_KEY: seller.key, SELLER: seller.url };
-  const { stdout } = await run(process.execPath, [join(folder, `run-${name}.ts`)], { cwd: seller.folder, env });
+  const { stdout } = await run(process.execPath, [file], { cwd: seller.folder, env });
   return stdout;
 }
 
@@ -104,6 +106,25 @@ console.log(asked + "\\n" + (await text(tools.accept(h))) + "\\n" + (await text(
       assert.deepEqual([JSON.parse(told).outcome, JSON.parse(told).response], ["bought", "the report\n"]);
     }
     assert.match(instructions.join("\n"), /Accepting signs the agreement named by its H/);
+  });
+
+  it("the tools hold the limit in code, and tell of a seller that is not there", async (t) => {
+    const seller = await meet(t, "on-ledger");
+    seller.units = "5000001";
+    const loop = `const { h } = JSON.parse(JSON.stringify(await tools.ask("https://seller.example/report")));
+console.log(JSON.stringify([await tools.accept(h), await tools.ask("https://nobody.example/report")]));`;
+    const [dear, nobody] = JSON.parse(await runSample("for-an-ai", seller, loop));
+    assert.deepEqual([dear.outcome, seller.ledger.size], ["not-allowed", 0]);
+    assert.match(`${nobody.outcome} ${nobody.next}`, /^failed This call paid nothing: no such address here/);
+  });
+
+  it("the last collects what was paid for and never stored, once", async (t) => {
+    const seller = await meet(t, "on-ledger");
+    assert.match(await runSample("on-ledger", seller), /the report/);
+    assert.match(await runSample("after-a-crash", seller), /^0x[0-9a-f]{64} bought The purchase is done/);
+    const [goods] = (await readdir(seller.folder)).filter((name) => name.endsWith(".goods"));
+    assert.equal(await readFile(join(seller.folder, goods), "utf8"), "the report\n");
+    assert.deepEqual([await runSample("after-a-crash", seller), seller.ledger.size], ["", 1]);
   });
 
   it("the last finishes what is in hand when the program starts again", async (t) => {

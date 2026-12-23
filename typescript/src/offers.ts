@@ -58,7 +58,8 @@ export function readOffered(response: Response, preference: Preference): Offered
     const { payable, unpayable } = protocol.prices(read.offer);
     const prices = wanted(payable, preference);
     if (prices.length > 0) return { ...read, protocol, prices };
-    for (const { network, currency } of payable) reasons.push(`${currency} on ${network} is not what this agent uses`);
+    for (const { amount, network, currency } of payable)
+      reasons.push(`${amount} of ${currency} on ${network} is left out by this agent's networks, tokens or choose`);
     reasons.push(...unpayable);
   }
   if (reasons.length > 0) return { is: "cannot-pay", reason: reasons.join("; ") };

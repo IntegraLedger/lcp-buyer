@@ -28,7 +28,7 @@ const DOMAIN = { name: "USDC", version: "2" };
  * `sells`: "on-ledger" for 0.01 USDC, "by-card" for 5.00 US dollars once the agreement stands, or "either". `plan`: what the
  * next card payments meet, one word each, and `yes` when it is empty. `words`: whether it sends `LCP-Outcome`. `wants`: whether it
  * asks for the signature that puts a card's payment under the agreement. `asksForProof`: whether it gives goods again only for a
- * proof of control. `agreement`: `lost` or `changed` at its link. `address`: where its links say that it is, when that is not
+ * proof of control. `agreement`: `lost` or `changed` at its link. `content`: the bytes of the seller's terms. `address`: where its links say that it is, when that is not
  * where it listens.
  */
 export async function openSeller({
@@ -38,6 +38,7 @@ export async function openSeller({
   asksForProof = false,
   funded = true,
   agreement = "kept",
+  content = new TextEncoder().encode("One report, for 5.00 US dollars by card or 0.01 USDC.\n"),
   address,
 } = {}) {
   const sales = new Map();
@@ -54,7 +55,6 @@ export async function openSeller({
   };
 
   function newSale() {
-    const content = new TextEncoder().encode("One report, for 5.00 US dollars by card or 0.01 USDC.\n");
     const atr = assembleAtr({ id: randomUUID(), issued: "2026-12-23T00:00:00Z", content });
     const h = writeHashHex(hashAtr(atr));
     const sale = { h, atr, state: "open", link: `${address ?? seller.url}/agreements/${h}` };

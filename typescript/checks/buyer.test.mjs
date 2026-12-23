@@ -24,6 +24,53 @@ describe("asking", { concurrency: true, timeout: LIMIT }, () => {
       assert.equal(count.TransferWithAuthorization, 0);
     });
   }
+
+  it("why not, in words that tell a developer where to look", async (t) => {
+    for (const [seller, options, why] of [
+      [{ agreement: "changed" }, {}, /\/agreements\/0x[0-9a-f]{64} gave 13 bytes, whose hash is 0x[0-9a-f]{64}$/],
+      [{}, { allowHttp: false }, /For a test on your own machine, set `allowHttp`$/],
+      [
+        {},
+        { choose: () => undefined },
+        /^10000 of 0x[0-9a-fA-F]{40} on eip155:84532 is left out by this agent's networks, tokens or choose/,
+      ],
+    ]) {
+      const { seller: its, buyer } = await meet(t, { seller: { sells: "on-ledger", ...seller }, ...options });
+      assert.match((await buyer.ask(`${its.url}/x402`)).reason, why);
+    }
+  });
+
+  it("the same thing again, while a payment for it may have moved money: `next` says so before anything else", async (t) => {
+    const answers = ({ pays }) => (pays ? lose() : undefined);
+    const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, answers });
+    const first = await buyer.ask(`${seller.url}/x402`);
+    assert.match(first.next, /^Read the agreement/);
+    is(await buyer.accept(first.h, sendings(1)), "still-working", undefined, "may-have-moved");
+    const again = await buyer.ask(`${seller.url}/x402`);
+    assert.deepEqual([again.unfinished.map(({ h }) => h), again.money], [[first.h], "not-moved"]);
+    assert.match(
+      again.next,
+      /^You have an unfinished purchase of this same thing[^]*can pay twice\. Read the agreement/,
+    );
+  });
+
+  it("an agreement that is not text: `next` says that it cannot be shown", async (t) => {
+    const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger", content: Uint8Array.of(0xff, 0xfe) } });
+    const asked = await buyer.ask(`${seller.url}/x402`);
+    assert.equal(asked.agreement.text, undefined);
+    assert.match(asked.next, /^This agreement is not text[^]*ask your owner\. Read/);
+  });
+
+  it("a price that the offer does not have: nothing is signed, and the reason says so", async (t) => {
+    const { seller, buyer, count } = await meet(t, { seller: { sells: "on-ledger" } });
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    const told = await buyer.accept(h, { pays: "another" });
+    is(told, "agreement-offered", "open", "not-moved");
+    assert.deepEqual(
+      [told.reason, count.TransferWithAuthorization],
+      ["nothing was signed: there is no price with the id another", 0],
+    );
+  });
 });
 
 describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () => {

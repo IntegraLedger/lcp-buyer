@@ -182,6 +182,7 @@ export interface HashMismatch extends FromAsk {
   h: string;
   /** The hash of what the seller's link gave. */
   found: string;
+  reason: string;
 }
 export interface AgreementUnavailable extends FromAsk {
   outcome: "agreement-unavailable";

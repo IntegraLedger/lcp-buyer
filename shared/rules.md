@@ -14,8 +14,11 @@ that exact document.
 6. A seller may ask for the agreement first and for the payment after it. Then agreeing pays nothing, and binds the buyer.
    Compare the prices with the agreement. You pay one by accepting again and naming its id.
 7. A price can be a single payment or one that repeats: read its `intent` and its `request`.
-8. If a payment was not taken and the offer is still open, the same agreement can be accepted again.
-9. If a purchase is not finished, continue that purchase. Asking again starts another one, which can pay twice.
+8. If a payment was not taken and the offer is still open, the same agreement can be accepted again. Continuing it sends that
+   same payment once more, which can pay it.
+9. If a purchase is not finished, continue that purchase. Asking again starts another one, which can pay twice. `unfinished`
+   names what is not finished, and does not name what you have bought already.
 10. If a purchase has stopped, paying again can pay twice. Contact the seller and give it H.
 
-Every answer says what happened (`outcome`), what is known of the money (`money`), and what can be done next (`next`).
+Every answer says what happened (`outcome`), what is known of the money (`money`), and what can be done next (`next`). What it
+says of the money is the seller's word: nobody has looked at the ledger.

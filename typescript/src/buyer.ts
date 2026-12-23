@@ -98,6 +98,10 @@ interface Purchase {
 
 const agreementIn = ({ agreement }: PurchaseRecord) => agreementOf(agreement.url, decodeBase64(agreement.bytes));
 
+const noPrice = ({ pays }: AcceptOptions): Known => ({
+  silence: `nothing was signed: there is no price with the id ${pays}`,
+});
+
 /** Where something that was sent stands on a public ledger, as the seller names it. */
 const landed = ({ reference, network, price }: Sent): Landed | undefined => {
   const on = network ?? price.network;
@@ -161,7 +165,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       };
     }
     if (fetched.is === "mismatch") {
-      return { outcome: "hash-mismatch", ...nothing, next: say("hash-mismatch"), h, found: fetched.found };
+      const { found, reason } = fetched;
+      return { outcome: "hash-mismatch", ...nothing, next: say("hash-mismatch"), h, found, reason };
     }
 
     const { agreement } = fetched;
@@ -191,12 +196,16 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
     }
     const { money, next } = standing(purchase.record, { now: clock(), words });
     const shown = purchase.record.prices;
+    const beware = [
+      ...(nothing.unfinished.some((one) => one.h !== h) ? [say("unfinished")] : []),
+      ...(agreement.text === undefined ? [say("not-text")] : []),
+    ];
     return {
       outcome: "agreement-offered",
       offer: "open",
       ...nothing,
       money,
-      next,
+      next: [...beware, next].join(" "),
       h,
       agreement,
       price: shown.find(({ id }) => id === purchase.record.price) ?? shown[0] ?? must(prices[0], "price"),
@@ -322,7 +331,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
   async function payOnLedger(purchase: Purchase, own: AcceptOptions, end: End): Promise<Accepted> {
     const { record } = purchase;
     const price = record.prices.find(({ id }) => id === (own.pays ?? record.price));
-    if (price === undefined) return tell(purchase, own);
+    if (price === undefined) return tell(purchase, own, noPrice(own));
     // The price as the seller's latest offer has it, and never for longer than was shown.
     const shown = must(price.seconds, "end to the price");
     const seconds = Math.min(usableSeconds(shown), shown);
@@ -346,7 +355,8 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
     }
     const { record } = purchase;
     const price = record.prices.find(({ id }) => id === own.pays);
-    if (price === undefined || card === undefined) return tell(purchase, own);
+    if (price === undefined) return tell(purchase, own, noPrice(own));
+    if (card === undefined) return tell(purchase, own);
     const sign = (signer: Signer) => payByCard(card, signer, record, price, agreementIn(record));
     return tell(purchase, own, await signAndSend(purchase, own, end, sign));
   }

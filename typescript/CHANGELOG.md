@@ -22,6 +22,9 @@ Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the c
 - `signUnderAgreement`, `digestOfCredential` and `digestOfName`, for a seller or a flow of your own.
 - `SELLERS.md`, and `pnpm run check`.
 
+- `next` warns of an unfinished purchase of the same thing, and of an agreement that is not text. A `reason` comes with
+  `hash-mismatch`, and with a price that the offer does not have.
+- `example/` comes with the package, and the README's tools for an AI hold the limit in code.
 - **A buyer whose account is a contract** (ERC-1271): a signer that says `type: "smart"` signs in whatever form it has.
 
 ### Changed

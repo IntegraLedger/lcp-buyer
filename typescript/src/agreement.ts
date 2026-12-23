@@ -12,7 +12,9 @@ export interface FetchAgreementOptions {
 }
 
 export type FetchedAgreement =
-  { is: "agreement"; agreement: Agreement } | { is: "mismatch"; found: string } | { is: "unavailable"; reason: string };
+  | { is: "agreement"; agreement: Agreement }
+  | { is: "mismatch"; found: string; reason: string }
+  | { is: "unavailable"; reason: string };
 
 /** The largest agreement read when the developer sets no other: 1 MB. */
 export const LARGEST_AGREEMENT = 1_000_000;
@@ -39,7 +41,11 @@ export async function fetchAgreement(
   };
   let bytes: Uint8Array | undefined;
   try {
-    if (!allowed(url)) return { is: "unavailable", reason: `the agreement's link is not an https link: ${url}` };
+    if (!allowed(url))
+      return {
+        is: "unavailable",
+        reason: `the agreement's link is not an https link: ${url}. For a test on your own machine, set \`allowHttp\``,
+      };
     const response = await fetch(url, signal === undefined ? {} : { signal });
     if (response.url !== "" && !allowed(response.url)) {
       await response.body?.cancel();
@@ -59,6 +65,9 @@ export async function fetchAgreement(
   if (bytes === undefined)
     return { is: "unavailable", reason: `the agreement at ${url} is larger than ${largest} bytes, the largest read` };
   const found = hashAtr(bytes);
-  if (!hashesEqual(found, h)) return { is: "mismatch", found: writeHashHex(found) };
+  if (!hashesEqual(found, h)) {
+    const its = writeHashHex(found);
+    return { is: "mismatch", found: its, reason: `${url} gave ${bytes.length} bytes, whose hash is ${its}` };
+  }
   return { is: "agreement", agreement: agreementOf(url, bytes) };
 }

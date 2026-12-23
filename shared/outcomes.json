@@ -41,7 +41,9 @@
     "goods-not-ready": "The purchase is done, and the seller has not released the goods yet. Continue it to collect them.",
     "goods-not-given": "The purchase is done, and the goods did not come with this answer. Read the reason. Continue it to collect them.",
     "may-have-moved": "The money may have moved: asking again, or paying another way, can pay twice.",
-    "still-usable": "What you signed can still be used until {until}: buying again, or paying another way, before then can pay twice.",
+    "still-usable": "What you signed can still be used until {until}. Before then a new agreement, or another price of this one, can pay twice.",
+    "unfinished": "You have an unfinished purchase of this same thing: `unfinished` names it. Continue that one. Accepting this one as well can pay twice.",
+    "not-text": "This agreement is not text, so it cannot be shown to you here. Do not accept it by yourself: ask your owner.",
     "login-replaced": "Your request has a login of its own in `Authorization`, and the payment would go in its place.",
 
     "no-payment-needed": "The seller answered without asking for a payment. Use the answer.",
