@@ -22,9 +22,11 @@ pnpm run check
 ```
 
 `pnpm run build` writes `src/shared.ts` from [`shared/`](./shared) and then compiles. `pnpm run check` does that, and
-then runs [`checks/`](./typescript/checks) on your own machine: every record that a purchase can come to; every outcome,
-against a stand-in seller that is honest, and one that lies or breaks; and the README's own samples, as they are printed. A new outcome, or a mend, comes with a check that fails without it. Change the
-table or the rules in `shared/`, never in `src/shared.ts`. Every dependency is pinned to an exact version.
+then runs [`checks/`](./typescript/checks) on your own machine: every record that a purchase can come to; every
+outcome, against a stand-in seller that is honest, and one that lies or breaks; and the README's own samples, as they
+are printed. A new outcome, or a mend, comes with a check that fails without it. Change the table or the rules in
+`shared/`, never in `src/shared.ts`. Every dependency is pinned to an exact version, but `viem`, which the developer
+brings.
 
 ## The rules the code follows
 

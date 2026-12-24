@@ -31,6 +31,7 @@ Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the c
 
 - A proof of control is made only when a seller asks for one. What was sent goes again as it went.
 - A key's signature whose `v` is written as 0 or 1 is taken, and written as tokens take it.
+- `viem` is a peer dependency, from 2.58.13 on: the developer's own copy of it is the only one.
 - `save` is given the record after each answer too, and not only when something was signed.
 - `readFrom` gives `{ records, unreadable }`, and holds nothing when there is no folder yet. A record of 0.1.0 is `unreadable`.
 - `accept` and `continue` take no `networks`, `tokens` or `choose` of their own: name the price in `pays`.

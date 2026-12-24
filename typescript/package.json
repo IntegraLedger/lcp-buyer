@@ -42,8 +42,10 @@
   "dependencies": {
     "@integraledger/lcp": "0.10.0",
     "@integraledger/lcp-core": "0.1.0",
-    "@x402/evm": "2.34.0",
-    "viem": "2.58.13"
+    "@x402/evm": "2.34.0"
+  },
+  "peerDependencies": {
+    "viem": "^2.58.13"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
@@ -51,6 +53,7 @@
     "mppx": "0.23.8",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0"
+    "typescript-eslint": "8.77.0",
+    "viem": "2.58.13"
   }
 }

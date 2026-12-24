@@ -17,9 +17,6 @@ importers:
       '@x402/evm':
         specifier: 2.34.0
         version: 2.34.0(mppx@0.23.8)(typescript@6.0.3)
-      viem:
-        specifier: 2.58.13
-        version: 2.58.13(mppx@0.23.8)(typescript@6.0.3)(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: 26.6.12
@@ -39,6 +36,9 @@ importers:
       typescript-eslint:
         specifier: 8.77.0
         version: 8.77.0(eslint@10.17.0)(typescript@6.0.3)
+      viem:
+        specifier: 2.58.13
+        version: 2.58.13(mppx@0.23.8)(typescript@6.0.3)(zod@4.6.7)
 
 packages:
 
