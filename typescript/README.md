@@ -148,7 +148,7 @@ const buyer = lcpBuyer({
   signer: privateKeyToAccount(process.env.BUYER_KEY as `0x${string}`),
   records,
   save: saveTo("./purchases"),
-  wait: { total: 45 }, // seconds: less than your AI's limit for one tool call
+  wait: { total: 45 }, // seconds: with ten more for the goods, less than your AI's limit for one tool call
 });
 
 // The agreement and the goods as text. The record stays here: it holds your request's own headers.
@@ -162,8 +162,9 @@ async function readable(told: Asked | Accepted) {
   try {
     return { ...said, response: await Promise.race([told.response.text(), late]) };
   } catch (error) {
-    const again = told.outcome === "bought" ? "Continue this purchase to collect the goods" : "Ask again";
-    return { ...said, next: `The seller's answer did not arrive whole: ${(error as Error).message}. ${again}.` };
+    const collect = told.outcome === "bought" ? " Continue this purchase to collect the goods." : "";
+    const why = `The seller's answer did not arrive whole: ${(error as Error).message}.`;
+    return { ...said, next: `${told.next} ${why}${collect}` };
   } finally {
     clearTimeout(timer);
   }

@@ -768,6 +768,24 @@ describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {
     assert.deepEqual([signed.at(-1).message.to, sent.at(-1).url], [first.price.to, `${seller.url}/x402`]);
   });
 
+  it("refused, and offered again at another price from an address that is new at each asking: that price is paid, there", async (t) => {
+    let [amount, session] = ["10000", 0];
+    const again = sameSale(() => amount);
+    const answers = async (call) => {
+      if (call.url.endsWith("/report"))
+        return new Response(null, { status: 302, headers: { location: `/x402?session=${++session}` } });
+      return again(call.url.includes("?session=") ? { ...call, url: "/x402" } : call);
+    };
+    const { seller, buyer, signed, sent } = await meet(t, { seller: { ...onLedger, funded: false }, answers });
+    const { h } = await buyer.ask(`${seller.url}/report`);
+    is(await buyer.accept(h), "payment-not-accepted", "open", "not-taken");
+    [amount, seller.funded] = ["20000", true];
+    const told = await buyer.ask(`${seller.url}/report`);
+    assert.deepEqual([told.h, told.price.amount, told.answeredBy], [h, "20000", `${seller.url}/x402?session=2`]);
+    isBought(await buyer.accept(h));
+    assert.deepEqual([signed.at(-1).message.value, sent.at(-1).url], [20000n, `${seller.url}/x402?session=2`]);
+  });
+
   it("an answer with more words than are read, given to `readAnswer` with no signal, is answered", async () => {
     const long = JSON.stringify({ reason: "x".repeat(200_000) });
     for (const [word, status] of [

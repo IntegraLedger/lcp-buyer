@@ -206,7 +206,7 @@ interface Offered extends OfAgreement {
 export interface AgreementOffered extends Offered, FromAsk {
   /** The first of `prices`. */
   price: Price;
-  /** The address that made the offer, which after a redirect is not the one asked. What is accepted goes there. */
+  /** The address that made this offer, which after a redirect is not the one asked. What is accepted goes there. */
   answeredBy: string;
   /** This purchase as plain JSON, for an agent that accepts it from another process. */
   record: PurchaseRecord;

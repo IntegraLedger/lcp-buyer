@@ -135,6 +135,17 @@ process.exit();`;
     });
   }
 
+  it("the tools keep the warning where a refusal's own words break off", async (t) => {
+    const seller = await meet(t, "on-ledger");
+    seller.refuses = "cut";
+    const loop = `const { h } = JSON.parse(JSON.stringify(await tools.ask("https://seller.example/report")));
+console.log(JSON.stringify(await tools.accept(h)));
+process.exit();`;
+    const told = JSON.parse(await runSample("for-an-ai", seller, loop));
+    assert.deepEqual([told.outcome, told.offer, told.money], ["seller-declined", "open", "not-taken"]);
+    assert.match(told.next, /can pay twice\. The seller's answer did not arrive whole: /);
+  });
+
   it("the last collects what was paid for and never stored, once", async (t) => {
     const seller = await meet(t, "on-ledger");
     assert.match(await runSample("on-ledger", seller), /the report/);

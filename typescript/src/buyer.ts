@@ -98,6 +98,10 @@ interface Purchase {
 
 const agreementIn = ({ agreement }: PurchaseRecord) => agreementOf(agreement.url, decodeBase64(agreement.bytes));
 
+type Asking = PurchaseRecord["asked"];
+const isSameThing = (one: Asking, other: Asking): boolean =>
+  one.method === other.method && one.url === other.url && one.body === other.body;
+
 const noPrice = ({ pays }: AcceptOptions): Known => ({
   silence:
     pays === undefined
@@ -118,10 +122,10 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
   const say = (sentence: Sentence) => words?.[sentence] ?? TABLE.sentences[sentence];
 
   /** Purchases of the same thing that have begun and are not over: in hand, stopped, or agreed and not paid. */
-  function unfinished({ method, url, body }: PurchaseRecord["asked"]): Unfinished[] {
+  function unfinished(thing: PurchaseRecord["asked"]): Unfinished[] {
     return [...purchases.values()].flatMap(({ record }) => {
       const { asked, sent, h, asks } = record;
-      if (sent.length === 0 || asked.method !== method || asked.url !== url || asked.body !== body) return [];
+      if (sent.length === 0 || !isSameThing(asked, thing)) return [];
       const { outcome, offer, money } = standing(record, { now: clock() });
       const over = outcome === "bought" || offer === "ended" || (offer === "open" && asks === undefined);
       return over ? [] : [{ h, outcome, money }];
@@ -188,20 +192,16 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       sent: [],
     };
     // A purchase that has begun is never replaced: the seller may offer the same agreement twice. While it is open and nothing
-    // was agreed, what the same address offers now is what `accept` takes: it goes to that address and to no other.
+    // was agreed, what is offered now to one who asks for the same thing is what `accept` takes. The same agreement offered for
+    // another thing changes nothing in it.
     const held = purchases.get(h);
     const purchase = held?.running || held?.record.sent.length ? held : { record };
     purchases.set(h, purchase);
     const isOpen = standing(purchase.record).offer === "open" && purchase.record.asks === undefined;
-    const kept = held?.record.request;
-    const isSame =
-      held?.record.protocol === protocol.name &&
-      kept?.url === request.url &&
-      kept.method === request.method &&
-      kept.body === request.body;
-    if (isOpen && purchase === held && !held.running && isSame) {
+    if (isOpen && purchase === held && !held.running) {
+      const isSame = held.record.protocol === protocol.name && isSameThing(held.record.asked, asked);
       // Kept too, so that a restart goes by what was shown last. A store that fails is asked again before anything is sent.
-      await end.within(() => keep(held, offeredAgain(held.record, offer, prices))).catch(() => {});
+      await end.within(() => keep(held, offeredAgain(held.record, isSame ? record : held.record))).catch(() => {});
     }
     const { money, next } = standing(purchase.record, { now: clock(), words });
     const shown = purchase.record.prices;

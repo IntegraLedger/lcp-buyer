@@ -4,7 +4,7 @@ import { canonicalJson, decodeBase64, hashAtr, writeHashHex } from "@integraledg
 import type { Answer } from "./answers.js";
 import { given, isObject, must } from "./http.js";
 import { protocolNamed } from "./offers.js";
-import type { Json, Price, PurchaseRecord, Sent, Signed, Word } from "./types.js";
+import type { Price, PurchaseRecord, Sent, Signed, Word } from "./types.js";
 
 /** The words by which a seller says that it has a payment in hand. */
 const IN_HAND: Word[] = ["still-working", "off-chain", "proof-needed", "stopped"];
@@ -86,10 +86,16 @@ const shortest = ({ sent, prices: before }: PurchaseRecord, prices: Price[]): Pr
     return Number.isFinite(seconds) ? { ...one, seconds } : one;
   });
 
-/** The seller made its offer again while it is open: that is what is shown now, and what `accept` takes. */
-export function offeredAgain(record: PurchaseRecord, offer: Json, made: Price[]): PurchaseRecord {
+/**
+ * The seller made its offer again while it is open: that is what is shown now, and what `accept` takes. A payment goes to
+ * the address that made the offer, so the two change together.
+ */
+export function offeredAgain(
+  record: PurchaseRecord,
+  { offer, prices: made, request }: Pick<PurchaseRecord, "offer" | "prices" | "request">,
+): PurchaseRecord {
   const prices = shortest(record, made);
-  return changed(record, { offer, prices, price: must(prices[0], "price").id });
+  return changed(record, { offer, prices, request, price: must(prices[0], "price").id });
 }
 
 /** The seller answered. `prices` is what it asks for now, when its answer says so. */
