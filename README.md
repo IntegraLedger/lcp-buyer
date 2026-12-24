@@ -1,6 +1,7 @@
 # lcp-buyer
 
-For developers of buyer agents: buy from sellers that use the Legal Context Protocol (LCP).
+For developers of buyer agents: buy from sellers that use the [Legal Context
+Protocol](https://github.com/legal-context-protocol/legal-context-protocol/blob/main/spec/legal-context-protocol-v1.md) (LCP).
 
 A seller that uses LCP asks the buyer to accept an agreement before it sells, and the payment carries the acceptance:
 the buyer signs over H, the hash of that exact agreement. A buyer's agent that does not know this is refused. This

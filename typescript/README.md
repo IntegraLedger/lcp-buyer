@@ -1,7 +1,7 @@
 # @integraledger/lcp-buyer
 
 For developers of buyer agents: buy from sellers that use the [Legal Context
-Protocol](https://github.com/IntegraLedger/lcp-core) (LCP).
+Protocol](https://github.com/legal-context-protocol/legal-context-protocol/blob/main/spec/legal-context-protocol-v1.md) (LCP).
 
 A seller that uses LCP asks the buyer to accept an agreement before it sells. The buyer signs over H, the hash of that
 exact agreement, and the signature stands on a public ledger. An ordinary payment client does not do this, so the seller
