@@ -1,6 +1,6 @@
 {
   "name": "@integraledger/lcp-buyer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "For developers of buyer agents: buy from sellers that use the Legal Context Protocol (LCP). Ask, read the agreement, accept it by its hash H, and know what happened.",
   "license": "Apache-2.0",
   "repository": {

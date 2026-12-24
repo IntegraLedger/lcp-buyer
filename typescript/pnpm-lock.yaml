@@ -102,11 +102,11 @@ packages:
     engines: {node: '>=18.18'}
 
   '@integraledger/lcp-core@0.2.0':
-    resolution: {integrity: sha512-t8IoTcOSjEVonQe01NZuXWrkxQycwUOGPeEhF0ul827Q1ChJVNTzg2EO2lQ/XB72Pqt8csUlrK6XEyDHE8boEg==}
+    resolution: {integrity: sha512-3C2MKXn69afxPpHmCMEOIeVcelfhgrppmc4/evsovNIEgdQckB0ldi1f6JppQZM21zyo+SBzJtjE+Wk3bNXBiw==}
     engines: {node: '>=24.22.1'}
 
   '@integraledger/lcp@0.11.0':
-    resolution: {integrity: sha512-aVvDJFm92HzlZtDRxUc/IcaRCxGbm6TcSRj26u8G42E+RhlsHd2PY77DgAxPhuw4KJQ4UpXkIwwlql/gmNxFPg==}
+    resolution: {integrity: sha512-XA7qNMCM8BQ1UN2R/6z8do+W6d9oOez7MX8yMaS6eVDZRvvTkJlAUuyAit43BMqmIRlxlpivphu48kahyIMYrQ==}
     engines: {node: '>=24.22.1'}
     peerDependencies:
       '@hiero-ledger/proto': ^2.32.1

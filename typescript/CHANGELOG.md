@@ -3,7 +3,7 @@
 Every release of `@integraledger/lcp-buyer`, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
 
 Buying by card, and MPP. The package is written anew: code for 0.1.0 needs the changes listed last.
 
