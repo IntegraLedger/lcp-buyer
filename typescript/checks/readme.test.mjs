@@ -51,6 +51,9 @@ globalThis.fetch = async (url, init) => {
   const answer = await real(process.env.SELLER + (pathname === "/report" ? "/mpp" : pathname), init);
   return Object.defineProperty(answer, "url", { value: String(url) });
 };
+// The samples wait ten seconds for goods. Here that is a fifth of one.
+const later = globalThis.setTimeout;
+globalThis.setTimeout = (run, ms, ...more) => later(run, ms === 10_000 ? 200 : ms, ...more);
 `,
     );
   });
@@ -117,6 +120,20 @@ console.log(JSON.stringify([await tools.accept(h), await tools.ask("https://nobo
     assert.deepEqual([dear.outcome, seller.ledger.size], ["not-allowed", 0]);
     assert.match(`${nobody.outcome} ${nobody.next}`, /^failed This call paid nothing: no such address here/);
   });
+
+  for (const goods of ["cut", "endless"]) {
+    it(`the tools tell an AI that it has bought where the goods are ${goods}, and collect them`, async (t) => {
+      const seller = await meet(t, "on-ledger");
+      seller.goods = goods;
+      const loop = `const { h } = JSON.parse(JSON.stringify(await tools.ask("https://seller.example/report")));
+console.log(JSON.stringify([await tools.accept(h), await tools.continue(h)]));
+process.exit();`;
+      const [accepted, continued] = JSON.parse(await runSample("for-an-ai", seller, loop));
+      assert.deepEqual([accepted.outcome, accepted.money, accepted.response], ["bought", "moved", undefined]);
+      assert.match(accepted.next, /did not arrive whole: .*Continue this purchase to collect the goods/);
+      assert.deepEqual([continued.outcome, continued.response, seller.ledger.size], ["bought", "the report\n", 1]);
+    });
+  }
 
   it("the last collects what was paid for and never stored, once", async (t) => {
     const seller = await meet(t, "on-ledger");

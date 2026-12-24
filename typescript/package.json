@@ -40,8 +40,8 @@
     "check": "pnpm run build && eslint --max-warnings=0 src && prettier --check --log-level=warn src checks example *.mjs && node --test checks/"
   },
   "dependencies": {
-    "@integraledger/lcp": "0.10.0",
-    "@integraledger/lcp-core": "0.1.0",
+    "@integraledger/lcp": "0.11.0",
+    "@integraledger/lcp-core": "0.2.0",
     "@x402/evm": "2.34.0"
   },
   "peerDependencies": {

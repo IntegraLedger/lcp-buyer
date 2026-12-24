@@ -182,6 +182,7 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
     seller.funded = true;
     const shown = await buyer.accept(h);
     assert.deepEqual([shown.prices[0].amount, count.TransferWithAuthorization], ["20000", 1]);
+    assert.match(shown.reason, /^nothing was signed: the price that was shown is asked for no more/);
     isBought(await buyer.accept(h, { pays: shown.prices[0].id }));
   });
 

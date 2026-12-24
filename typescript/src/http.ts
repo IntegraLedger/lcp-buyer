@@ -71,7 +71,8 @@ export async function readAtMost(
   signal?: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   if (response.body === null) return new Uint8Array();
-  const body = signal === undefined ? response.body : response.body.pipeThrough(new TransformStream(), { signal });
+  // Through a stream of its own, always: to leave off reading one half of a cloned answer waits for the other half.
+  const body = response.body.pipeThrough(new TransformStream(), signal === undefined ? {} : { signal });
   const parts: Uint8Array[] = [];
   let length = 0;
   for await (const part of body as unknown as AsyncIterable<Uint8Array>) {

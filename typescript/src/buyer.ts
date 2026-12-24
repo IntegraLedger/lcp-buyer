@@ -99,7 +99,10 @@ interface Purchase {
 const agreementIn = ({ agreement }: PurchaseRecord) => agreementOf(agreement.url, decodeBase64(agreement.bytes));
 
 const noPrice = ({ pays }: AcceptOptions): Known => ({
-  silence: `nothing was signed: there is no price with the id ${pays}`,
+  silence:
+    pays === undefined
+      ? "nothing was signed: the price that was shown is asked for no more, and no other was named"
+      : `nothing was signed: there is no price with the id ${pays}`,
 });
 
 /** Where something that was sent stands on a public ledger, as the seller names it. */
@@ -185,12 +188,18 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       sent: [],
     };
     // A purchase that has begun is never replaced: the seller may offer the same agreement twice. While it is open and nothing
-    // was agreed, what is offered now is what `accept` takes.
+    // was agreed, what the same address offers now is what `accept` takes: it goes to that address and to no other.
     const held = purchases.get(h);
     const purchase = held?.running || held?.record.sent.length ? held : { record };
     purchases.set(h, purchase);
     const isOpen = standing(purchase.record).offer === "open" && purchase.record.asks === undefined;
-    if (isOpen && purchase === held && !held.running && held.record.protocol === protocol.name) {
+    const kept = held?.record.request;
+    const isSame =
+      held?.record.protocol === protocol.name &&
+      kept?.url === request.url &&
+      kept.method === request.method &&
+      kept.body === request.body;
+    if (isOpen && purchase === held && !held.running && isSame) {
       // Kept too, so that a restart goes by what was shown last. A store that fails is asked again before anything is sent.
       await end.within(() => keep(held, offeredAgain(held.record, offer, prices))).catch(() => {});
     }
@@ -210,7 +219,7 @@ export function lcpBuyer(buyer: BuyerOptions): Buyer {
       agreement,
       price: shown.find(({ id }) => id === purchase.record.price) ?? shown[0] ?? must(prices[0], "price"),
       prices: shown,
-      answeredBy: request.url,
+      answeredBy: purchase.record.request.url,
       record: structuredClone(purchase.record),
     };
   }

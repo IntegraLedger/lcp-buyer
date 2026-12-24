@@ -28,7 +28,7 @@ const DOMAIN = { name: "USDC", version: "2" };
  * `sells`: "on-ledger" for 0.01 USDC, "by-card" for 5.00 US dollars once the agreement stands, or "either". `plan`: what the
  * next card payments meet, one word each, and `yes` when it is empty. `words`: whether it sends `LCP-Outcome`. `wants`: whether it
  * asks for the signature that puts a card's payment under the agreement. `asksForProof`: whether it gives goods again only for a
- * proof of control. `agreement`: `lost` or `changed` at its link. `content`: the bytes of the seller's terms. `address`: where its links say that it is, when that is not
+ * proof of control. `goods` of the seller: `cut` or `endless` for the next goods it gives. `agreement`: `lost` or `changed` at its link. `content`: the bytes of the seller's terms. `address`: where its links say that it is, when that is not
  * where it listens.
  */
 export async function openSeller({
@@ -211,9 +211,18 @@ export async function openSeller({
     return say("settled", 200, "the report\n", receipt(sale.reference));
   }
 
+  /** Goods that break off on their way, or never end: `goods` says which. */
+  function giveBroken(response, headers) {
+    const how = seller.goods;
+    seller.goods = undefined;
+    response.writeHead(200, { "LCP-Outcome": "settled", ...headers, "Content-Length": "1000" }).write("the rep");
+    if (how === "cut") setTimeout(() => response.destroy(), 50);
+  }
+
   const server = createServer(async (request, response) => {
     const say = (word, status, body, headers = {}) => {
       const outcome = words && word !== undefined ? { "LCP-Outcome": word } : {};
+      if (word === "settled" && status === 200 && seller.goods !== undefined) return giveBroken(response, headers);
       const written = typeof body === "string" ? body : JSON.stringify(body);
       response.writeHead(status, { ...outcome, ...headers }).end(written);
     };

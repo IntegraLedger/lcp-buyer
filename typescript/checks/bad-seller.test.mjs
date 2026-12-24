@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { challengeFor, requestFor } from "@integraledger/lcp/pairings/mpp-charge-evm";
 import * as mpp from "@integraledger/lcp/protocols/mpp";
 import { readPaymentRequired } from "@integraledger/lcp/protocols/x402";
-import { knows, lcpBuyer, standing } from "@integraledger/lcp-buyer";
+import { knows, lcpBuyer, mpp as byMpp, readAnswer, standing } from "@integraledger/lcp-buyer";
 import { LIMIT, agreed, asks, cardRequest, is, isBought, lose, meet, once, say, sendings } from "./meet.mjs";
 import { NETWORK, TOKEN } from "./seller.mjs";
 
@@ -749,6 +749,44 @@ describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {
       assert.equal(signed.at(-1).message.value, 10000n);
     });
   }
+
+  it("refused, and the same H offered by another address to another account: what goes to the first is the first's", async (t) => {
+    const again = sameSale(() => "10000");
+    const answers = async (call) => {
+      if (call.pays || !call.url.endsWith("?from=another")) return again(call);
+      const offer = read((await again({ ...call, url: "/x402" })).headers.get("PAYMENT-REQUIRED"));
+      offer.accepts[0].payTo = TOKEN;
+      return say(undefined, 402, {}, { "PAYMENT-REQUIRED": json(offer) });
+    };
+    const { seller, buyer, signed, sent } = await meet(t, { seller: { ...onLedger, funded: false }, answers });
+    const first = await buyer.ask(`${seller.url}/x402`);
+    is(await buyer.accept(first.h), "payment-not-accepted", "open", "not-taken");
+    const other = await buyer.ask(`${seller.url}/x402?from=another`);
+    assert.deepEqual([other.h, other.price.to, other.answeredBy], [first.h, first.price.to, `${seller.url}/x402`]);
+    seller.funded = true;
+    isBought(await buyer.accept(first.h));
+    assert.deepEqual([signed.at(-1).message.to, sent.at(-1).url], [first.price.to, `${seller.url}/x402`]);
+  });
+
+  it("an answer with more words than are read, given to `readAnswer` with no signal, is answered", async () => {
+    const long = JSON.stringify({ reason: "x".repeat(200_000) });
+    for (const [word, status] of [
+      ["settled", 410],
+      ["seller-refused", 403],
+      ["not-taken", 402],
+    ]) {
+      // In parts, as a network brings it.
+      const parts = new ReadableStream({
+        start(to) {
+          for (let at = 0; at < long.length; at += 16_384)
+            to.enqueue(new TextEncoder().encode(long.slice(at, at + 16_384)));
+          to.close();
+        },
+      });
+      const response = new Response(parts, { status, headers: { "LCP-Outcome": word } });
+      assert.equal((await readAnswer(byMpp, response, "0x00", { does: "pays" })).word, word);
+    }
+  });
 
   it("refused, offered again at another price, and the program starts again: what was shown last is signed", async (t) => {
     let amount = "100000000";

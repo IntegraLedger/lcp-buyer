@@ -44,8 +44,10 @@ if (asked.outcome === "agreement-offered") {
 }
 ```
 
-`ask` takes what `fetch` takes. The buyer's account needs the token the seller asks for, and nothing for the ledger's own
-fee, which the seller pays.
+`ask` takes what `fetch` takes, and keeps the method, the address, the headers and the body: the same request goes again
+with the payment. It follows redirects, as a browser does. Whatever else your requests need, such as a proxy, belongs in the
+setting `fetch`. The buyer's account needs the token the seller asks for, and nothing for the ledger's own fee, which the
+seller pays.
 
 **The price.** A seller can take several: `asked.prices` has every one that you can pay, and `asked.price` is the first
 of them. `accept(asked.h)` pays that one, as it was shown last. `accept(asked.h, { pays: price.id })` pays another. The
@@ -151,9 +153,20 @@ const buyer = lcpBuyer({
 
 // The agreement and the goods as text. The record stays here: it holds your request's own headers.
 async function readable(told: Asked | Accepted) {
-  const response = "response" in told ? await told.response?.text() : undefined;
   const agreement = "agreement" in told ? told.agreement.text : undefined;
-  return { ...told, agreement, response, record: undefined };
+  const said = { ...told, agreement, response: undefined, record: undefined };
+  if (!("response" in told) || told.response === undefined) return said;
+  // Goods can break off on their way, or never end. They are paid for all the same, and can be collected again.
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(reject, 10_000, new Error("it took too long"));
+  try {
+    return { ...said, response: await Promise.race([told.response.text(), late]) };
+  } catch (error) {
+    const again = told.outcome === "bought" ? "Continue this purchase to collect the goods" : "Ask again";
+    return { ...said, next: `The seller's answer did not arrive whole: ${(error as Error).message}. ${again}.` };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 // What throws paid nothing, and is told as well as any other answer.
 const tell = (call: Promise<Asked | Accepted>) =>
@@ -227,8 +240,10 @@ payment. `reason` is what the seller said. It is the seller's text, as the price
 `continue` sends what you already signed, and signs no payment. On an offer that is open again that is a fresh attempt on a
 ledger; by card it asks how the sale stands, and pays nothing.
 
-**How long a call takes.** `accept` and `continue` send again until the outcome is known, for at most `wait.total`: 300
-seconds, unless you set it. `signal` ends them earlier. What was sent goes on at the seller.
+**How long a call takes.** `accept` and `continue` send again until the outcome is known, and of what is bought until the
+goods are released, for at most `wait.total`: 300 seconds, unless you set it. `signal` ends them earlier. What was sent goes
+on at the seller. The goods are in `response`, and reading them is yours: they can break off, or never end. Then `continue`
+collects them again.
 
 **What throws.** `ask` throws when the seller cannot be reached. `accept` and `continue` throw only before they send a payment:
 for a wrong H, for a signer, `card` or `save` that fails, or when the time is over. Once a payment was sent, whatever goes
@@ -309,6 +324,7 @@ seller has to take such accounts.
 | `usableSeconds` | As long as the seller's offer asks for, which can be a year. A function that gives less: `(shown) => Math.min(shown, 300)` |
 | `largestAgreement` | 1,000,000 bytes |
 | `allowHttp` | `false`. LCP requires `https` for an agreement |
+| `fetch` | The platform's own. Yours can go by a proxy, or add what every request needs |
 
 A few more are in the types, as is each step on its own, for a flow of your own. `price.seconds` shows how long a signature
 lives, from your machine's clock. Where a seller refuses a fresh one for its time, look at that clock.
