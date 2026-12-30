@@ -1,6 +1,6 @@
 {
   "name": "@integraledger/lcp-buyer",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "For developers of buyer agents: buy from sellers that use the Legal Context Protocol (LCP). Ask, read the agreement, accept it by its hash H, and know what happened.",
   "license": "Apache-2.0",
   "repository": {
@@ -27,11 +27,45 @@
       "types": "./dist/folder.d.ts",
       "import": "./dist/folder.js",
       "default": "./dist/folder.js"
+    },
+    "./hedera": {
+      "types": "./dist/hedera.d.ts",
+      "import": "./dist/hedera.js",
+      "default": "./dist/hedera.js"
+    },
+    "./tempo": {
+      "types": "./dist/tempo.d.ts",
+      "import": "./dist/tempo.js",
+      "default": "./dist/tempo.js"
+    },
+    "./stellar": {
+      "types": "./dist/stellar.d.ts",
+      "import": "./dist/stellar.js",
+      "default": "./dist/stellar.js"
+    },
+    "./xrpl": {
+      "types": "./dist/xrpl.d.ts",
+      "import": "./dist/xrpl.js",
+      "default": "./dist/xrpl.js"
+    },
+    "./algorand": {
+      "types": "./dist/algorand.d.ts",
+      "import": "./dist/algorand.js",
+      "default": "./dist/algorand.js"
+    },
+    "./solana": {
+      "types": "./dist/solana.d.ts",
+      "import": "./dist/solana.js",
+      "default": "./dist/solana.js"
+    },
+    "./cardano": {
+      "types": "./dist/cardano.d.ts",
+      "import": "./dist/cardano.js",
+      "default": "./dist/cardano.js"
     }
   },
   "files": [
     "dist",
-    "example",
     "CHANGELOG.md",
     "LICENSE"
   ],
@@ -40,18 +74,54 @@
     "check": "pnpm run build && eslint --max-warnings=0 src && prettier --check --log-level=warn src checks example *.mjs && node --test checks/"
   },
   "dependencies": {
-    "@integraledger/lcp": "0.11.0",
-    "@integraledger/lcp-core": "0.2.0",
-    "@x402/evm": "2.34.0"
+    "@integraledger/lcp": "1.0.0",
+    "@integraledger/lcp-core": "1.0.0"
   },
   "peerDependencies": {
-    "viem": "^2.58.13"
+    "viem": "^2.58.13",
+    "@hiero-ledger/proto": "^2.32.1",
+    "@solana/kit": "^8.7.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "ripple-address-codec": "^6.0.0",
+    "ripple-binary-codec": "^3.0.0",
+    "algorand-msgpack": "^1.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@hiero-ledger/proto": {
+      "optional": true
+    },
+    "@solana/kit": {
+      "optional": true
+    },
+    "@stellar/stellar-sdk": {
+      "optional": true
+    },
+    "ripple-address-codec": {
+      "optional": true
+    },
+    "ripple-binary-codec": {
+      "optional": true
+    },
+    "algorand-msgpack": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@hiero-ledger/proto": "2.32.1",
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
+    "@solana/kit": "8.7.0",
+    "@stellar/stellar-sdk": "17.5.0",
     "@types/node": "26.6.12",
+    "@x402/evm": "2.34.0",
+    "algorand-msgpack": "1.1.0",
+    "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "mppx": "0.23.8",
     "prettier": "3.10.3",
+    "ripple-address-codec": "6.0.0",
+    "ripple-binary-codec": "3.0.0",
+    "ripple-keypairs": "3.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
     "viem": "2.58.13"

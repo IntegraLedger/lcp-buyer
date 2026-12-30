@@ -1,5 +1,9 @@
+// Requests and answers over HTTP: how one is kept and sent again, redirects, and what an answer says by its headers and
+// its body.
 import { decodeBase64, encodeBase64 } from "@integraledger/lcp-core";
+import { failed } from "./errors.js";
 import type { Json, StoredRequest } from "./types.js";
+import { isObject, textIn } from "./values.js";
 
 export type Fetch = typeof globalThis.fetch;
 
@@ -9,7 +13,9 @@ const ONLY_FOR_ONE_HOST = new Set(["authorization", "cookie", "proxy-authorizati
 /** A request in the form that is kept and sent again. Its body is read whole. */
 export async function storeRequest(input: string | URL | Request, init?: RequestInit): Promise<StoredRequest> {
   const request = new Request(input, init);
-  const body = request.body === null ? null : encodeBase64(new Uint8Array(await request.arrayBuffer()));
+  // Not every browser says whether there is a body: where there can be none, none is asked for.
+  const hasNone = request.body === null || request.method === "GET" || request.method === "HEAD";
+  const body = hasNone ? null : encodeBase64(new Uint8Array(await request.arrayBuffer()));
   return { method: request.method, url: request.url, headers: [...request.headers], body };
 }
 
@@ -30,9 +36,22 @@ export function send(
   });
 }
 
+/** Where a redirect leads, as the seller wrote it, or null when the answer is none. */
+export const redirectIn = ({ status, headers }: Response): string | null =>
+  [301, 302, 303, 307, 308].includes(status) ? headers.get("location") : null;
+
+/** What an answer that sells nothing says by itself. */
+export function unsold(response: Response): string {
+  if (response.type === "opaqueredirect") return "the seller redirects, and a web page is not told where to";
+  const to = redirectIn(response);
+  if (to === null) return `the seller answered ${response.status}`;
+  return `the seller redirects to ${to}, and a redirect from https to http is not followed`;
+}
+
 /**
- * Sends a request with no payment, and follows redirects as a browser does. It gives back the answer and the request
- * as it reached the address that answered, because the payment goes to that address with that request.
+ * Sends a request with no payment, and follows redirects as a browser does, but none from https to http. It gives
+ * back the answer and the request as it reached the address that answered, because the payment goes to that address
+ * with that request.
  */
 export async function sendFollowing(
   fetch: Fetch,
@@ -42,11 +61,13 @@ export async function sendFollowing(
   let request = first;
   for (let followed = 0; ; followed++) {
     const response = await send(fetch, request, {}, signal);
-    const location = response.headers.get("location");
-    if (![301, 302, 303, 307, 308].includes(response.status) || location === null) return { response, request };
-    if (followed === MOST_REDIRECTS) throw new Error(`${first.url} redirected more than ${MOST_REDIRECTS} times`);
-    await response.body?.cancel();
+    const location = redirectIn(response);
+    if (location === null) return { response, request };
     const to = new URL(location, request.url);
+    if (to.protocol === "http:" && request.url.startsWith("https:")) return { response, request };
+    if (followed === MOST_REDIRECTS)
+      throw failed("too-many-redirects", `${first.url} redirected more than ${MOST_REDIRECTS} times`);
+    await response.body?.cancel();
     const toGet =
       (response.status === 303 && request.method !== "HEAD") ||
       ((response.status === 301 || response.status === 302) && request.method === "POST");
@@ -64,7 +85,10 @@ export async function sendFollowing(
   }
 }
 
-/** A body's bytes, or undefined as soon as there are more than `most`. The signal ends the reading, and the connection. */
+/**
+ * A body's bytes, or undefined as soon as there are more than `most`. The signal ends the reading, and the
+ * connection.
+ */
 export async function readAtMost(
   response: Response,
   most: number,
@@ -72,34 +96,38 @@ export async function readAtMost(
 ): Promise<Uint8Array | undefined> {
   if (response.body === null) return new Uint8Array();
   // Through a stream of its own, always: to leave off reading one half of a cloned answer waits for the other half.
-  const body = response.body.pipeThrough(new TransformStream(), signal === undefined ? {} : { signal });
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>(),
+    signal === undefined ? {} : { signal },
+  );
   const parts: Uint8Array[] = [];
   let length = 0;
-  for await (const part of body as unknown as AsyncIterable<Uint8Array>) {
-    length += part.length;
-    if (length > most) return undefined;
-    parts.push(part);
+  // By a reader, and not by `for await`, which not every browser that is in use has for a stream.
+  const reader = body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > most) {
+      void reader.cancel();
+      return undefined;
+    }
+    parts.push(value);
   }
-  return new Uint8Array(Buffer.concat(parts));
+  const read = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    read.set(part, at);
+    at += part.length;
+  }
+  return read;
 }
 
-export const isObject = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** What has to be there. Where it is not, the fault is this package's own, or that of a record that something else wrote. */
-export function must<T>(value: T | undefined, what: string): T {
-  if (value === undefined) throw new Error(`there is no ${what}`);
-  return value;
-}
-
-/** Only the values that are there. */
-export const given = <T extends object>(values: T): { [K in keyof T]?: NonNullable<T[K]> } =>
-  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as never;
-
-/** A value that is a string with something in it. */
-export const textIn = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined;
-
+/**
+ * The JSON object that a text is, or undefined when it is none. It is read by the language's own reader, and not by
+ * lcp-core's: that one's rule is for what is hashed or signed, and what a seller says is neither. A receipt with an
+ * odd number somewhere in it is a receipt all the same.
+ */
 function objectIn(text: string): Json | undefined {
   try {
     const read: unknown = JSON.parse(text);
@@ -109,9 +137,18 @@ function objectIn(text: string): Json | undefined {
   }
 }
 
-/** The JSON object in a header's value, or undefined when there is none. */
-export const jsonIn = (value: string | null, encoding: "base64" | "base64url"): Json | undefined =>
-  value === null ? undefined : objectIn(Buffer.from(value, encoding).toString("utf8"));
+/**
+ * The JSON object in a header's value, or undefined when there is none. It is read loosely, in either alphabet of
+ * base64, up to its padding and past what is no letter of it: an agreement that is named in a broken way is not taken
+ * for none.
+ */
+export function jsonIn(value: string | null): Json | undefined {
+  if (value === null) return undefined;
+  const letters = (value.split("=", 1)[0] ?? "").replace(/[^A-Za-z0-9+/_-]/g, "");
+  const whole = letters.length % 4 === 1 ? letters.slice(0, -1) : letters;
+  const read = atob(whole.replaceAll("-", "+").replaceAll("_", "/"));
+  return objectIn(new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(read, (c) => c.charCodeAt(0))));
+}
 
 const LARGEST_WORDS = 65_536;
 
@@ -124,12 +161,6 @@ export async function jsonInBody(response: Response, signal?: AbortSignal): Prom
 /** Why a seller answered as it did, in its own words: MPP's `detail`, or else a `reason` or an `error`. */
 export const reasonIn = (body: Json): string | undefined =>
   textIn(body["detail"]) ?? textIn(body["reason"]) ?? textIn(body["error"]);
-
-/** What an error says, with what caused it: fetch puts the useful part in `cause`. */
-export function messageOf(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  return error.cause === undefined ? error.message : `${error.message}: ${messageOf(error.cause)}`;
-}
 
 /** When the seller answered, in milliseconds: by its own clock where it says so, and else `now`. */
 export function answeredAt(response: Response, now: number): number {

@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readHashHex } from "@integraledger/lcp-core";
 import { HEADERS } from "@integraledger/lcp/protocols/mpp";
+import * as x402 from "@integraledger/lcp/protocols/x402";
 import { buildAct } from "@integraledger/lcp/rails/evm";
-import { PROOF_TYPES, UNDER_AGREEMENT_TYPES } from "@integraledger/lcp-buyer";
+import { PROOF_TYPES, UNDER_AGREEMENT_TYPES, payersOf, readOffered } from "@integraledger/lcp-buyer";
+import { DEFAULT_ASSETS, findDefaultAsset } from "@x402/evm";
 import { Mppx, stripe, tempo } from "mppx/client";
-import { hashTypedData } from "viem";
+import { formatUnits, hashTypedData } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { LIMIT, agreed, asks, cardRequest, isBought, say } from "./meet.mjs";
-import { TOKEN } from "./seller.mjs";
+import { NETWORK, TOKEN } from "./seller.mjs";
 
 const account = privateKeyToAccount(generatePrivateKey());
 const byCard = stripe.charge({ paymentMethod: "pm_card", createToken: async () => "spt_1" });
@@ -99,4 +101,34 @@ it("a payment, the same on another network, a proof of control and a payment und
     { ...UNDER_AGREEMENT_TYPES, message: { h, payment: h } },
   ];
   assert.equal(new Set(signed.map(hashTypedData)).size, 4);
+});
+
+describe("the tokens that x402 lists", () => {
+  /** The words of a price in this token, in an offer of a seller's. */
+  const textFor = (network, asset, amount) => {
+    const way = { scheme: "exact", network, asset, amount, payTo: TOKEN, maxTimeoutSeconds: 60 };
+    const accepts = [{ ...way, extra: { name: "A token", version: "1" } }];
+    const required = { x402Version: 2, resource: { url: "https://seller.example/report" }, accepts };
+    const offer = x402.placeLegalContext(required, new Uint8Array(32), "https://seller.example/agreement");
+    const headers = { [x402.HEADERS.paymentRequired]: x402.encodePaymentRequiredHeader(offer) };
+    const { prices } = readOffered(new Response(null, { status: 402, headers }), payersOf({ signer: account }));
+    return prices[0].text;
+  };
+
+  it("every one is in words as x402's own package has it, and no other is", () => {
+    const listed = Object.entries(DEFAULT_ASSETS).flatMap(([network, tokens]) =>
+      tokens.map(({ asset }) => [network, asset]),
+    );
+    assert.ok(listed.length >= 48, `${listed.length}`);
+    for (const [network, asset] of listed) {
+      const { symbol, decimals } = findDefaultAsset(asset, network);
+      for (const token of [asset, asset.toLowerCase()])
+        assert.equal(textFor(network, token, "12345678"), `${formatUnits(12345678n, decimals)} ${symbol}`);
+      const elsewhere = listed.find(
+        ([other, its]) => other !== network && its.toLowerCase() !== asset.toLowerCase(),
+      )[0];
+      assert.equal(textFor(elsewhere, asset, "1"), undefined);
+    }
+    assert.equal(textFor(NETWORK, `${TOKEN.slice(0, -1)}0`, "1"), undefined);
+  });
 });

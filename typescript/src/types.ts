@@ -1,3 +1,4 @@
+// What a developer meets: a price, a purchase's record, and all that `ask` and `accept` give.
 import type { TABLE } from "./shared.js";
 
 export type Hex = `0x${string}`;
@@ -19,8 +20,9 @@ export type Word = keyof typeof TABLE.payment;
 export type Sentence = keyof typeof TABLE.sentences;
 
 /**
- * What is known of the money. `not-moved`: nothing that moves money was sent. `not-taken`: the seller says that it did not
- * take what was sent. `may-have-moved`: not known. `moved`: the seller says that it was paid, and nothing said later undoes it.
+ * What is known of the money. `not-moved`: nothing that moves money was sent. `not-taken`: the seller says that it
+ * did not take what was sent. `may-have-moved`: not known. `moved`: the seller says that it was paid, and nothing
+ * said later undoes it.
  */
 export type Money = "not-moved" | "not-taken" | "may-have-moved" | "moved";
 
@@ -33,7 +35,10 @@ export interface Agreement {
   text?: string;
 }
 
-/** One way to pay that a seller asks for, on a public ledger or by card. All of it is the seller's text but `id` and `text`. */
+/**
+ * One way to pay that a seller asks for, on a public ledger or by card. All of it is the seller's text but `id` and
+ * `text`.
+ */
 export interface Price {
   /** Names it, for `pays`: a hash of the seller's whole request, but for what changes each time it is asked. */
   id: string;
@@ -41,7 +46,10 @@ export interface Price {
   amount: string;
   /** The token's address, or the currency. */
   currency: string;
-  /** The amount in words, such as `0.01 USDC`. Only for a token x402 itself lists: a seller's name for a token proves nothing. */
+  /**
+   * The amount in words, such as `0.01 USDC`. Only for a token x402 itself lists: a seller's name for a token proves
+   * nothing.
+   */
   text?: string;
   /** Whom it pays: the account on the ledger, or the seller's name at its processor. */
   to?: string;
@@ -51,9 +59,15 @@ export interface Price {
   method?: string;
   /** `charge` for one payment. Anything else, such as `subscription`, is explained by `request`. */
   intent: string;
-  /** How long a payment of it can be used, in seconds. A card's is the seller's request to end; a signature never lives longer. */
+  /**
+   * How long a payment of it can be used, in seconds. A card's is the seller's request to end; a signature never
+   * lives longer.
+   */
   seconds?: number;
-  /** It pays nothing and makes the agreement alone. The seller asks for its payment once the agreement stands. */
+  /**
+   * It makes the agreement alone. The seller asks for its payment once the agreement stands. `amount` is `0`, or the
+   * least that a ledger moves where it cannot move nothing.
+   */
   agreesOnly: boolean;
   /** The header that carries the payment. */
   header: string;
@@ -86,15 +100,21 @@ export interface StoredRequest {
   body: string | null;
 }
 
-/** Something signed: the headers that present it. */
-export interface Signed {
+/** Until when something signed can be used, by whoever holds it. */
+export interface Usable {
+  /** That time, in UTC. Absent where nothing can be used, and for a card whose request does not say. */
+  until?: string;
+  /** Whether that time is an estimate, for a ledger that goes by no clock. That it is over proves nothing. */
+  untilIsEstimated?: boolean;
+}
+
+/** Something signed: the headers that present it. `until` is when it stops being usable. */
+export interface Signed extends Usable {
   /** It makes the agreement alone, pays on a public ledger, or pays by card under an agreement. */
   does: "agrees" | "pays" | "pays-by-card";
   price: Price;
   headers: Record<string, string>;
   signer: string;
-  /** When it stops being usable, in UTC. Absent for a card whose request does not say. */
-  until?: string;
 }
 
 /** Something signed and sent, and what became of it. Facts alone. */
@@ -110,16 +130,16 @@ export interface Sent extends Signed {
   /** The network of the transaction. */
   network?: string;
   /**
-   * Of an agreement alone: the seller's word on a payment under it that this record does not hold, such as one that another
-   * process made. It begins when the seller says `off-chain`, and ends with `settled` or `not-taken`.
+   * Of an agreement alone: the seller's word on a payment under it that this record does not hold, such as one that
+   * another process made. It begins when the seller says `off-chain`, and ends with `settled` or `not-taken`.
    */
   elsewhere?: Word;
 }
 
 /**
- * One purchase, as plain JSON: what was asked and offered, everything that was signed, and what the seller said. It can be
- * kept anywhere and given back to `accept` or `continue`. **It is as good as the goods:** it holds the request's own headers,
- * and whoever has the record of a card's payment can collect what was bought.
+ * One purchase, as plain JSON: what was asked and offered, everything that was signed, and what the seller said. It
+ * can be kept anywhere and given back to `accept` or `continue`. **It is as good as the goods:** it holds the
+ * request's own headers, and whoever has the record of a card's payment can collect what was bought.
  */
 export interface PurchaseRecord {
   version: 2;
@@ -142,11 +162,15 @@ export interface PurchaseRecord {
   sent: Sent[];
   /** The seller's last word on the sale, and its reason. */
   said?: { word: Word; reason?: string };
-  /** What the seller asks for under an agreement that stands: MPP's challenges as one header holds them, and their end. */
+  /**
+   * What the seller asks for under an agreement that stands: MPP's challenges as one header holds them, and their
+   * end.
+   */
   asks?: { challenges: string; until?: string };
 }
 
-export interface Unfinished {
+/** An earlier purchase of the same thing. Before its `until` a new agreement can pay twice. */
+export interface Unfinished extends Usable {
   h: string;
   outcome: Accepted["outcome"];
   money: Money;
@@ -156,12 +180,18 @@ interface Told {
   money: Money;
   /** What can be done now, in the package's own words. */
   next: string;
-  /** What the seller said, or why there was no answer. It is not the package's text. */
+  /**
+   * Why: in the seller's words where it gave any, and else in the package's, which can quote it. What your `choose`
+   * threw stands there too. Read it as the seller's text.
+   */
   reason?: string;
 }
 
 interface FromAsk extends Told {
-  /** Earlier purchases of the same thing (method, address and body) that have begun and are not over. */
+  /**
+   * Earlier purchases of the same thing (method, address and body) that are not over, or of which something signed
+   * can still be taken.
+   */
   unfinished: Unfinished[];
 }
 export interface NoPaymentNeeded extends FromAsk {
@@ -215,11 +245,15 @@ export interface AgreementOffered extends Offered, FromAsk {
 export type Asked =
   NoPaymentNeeded | NoAgreement | AskDeclined | AgreementOffered | HashMismatch | AgreementUnavailable | CannotPay;
 
-interface FromAccept extends OfAgreement {
-  /** Until when something signed and not taken can still be used, in UTC. */
-  until?: string;
+/** `until` is that of something signed and not taken. */
+interface FromAccept extends OfAgreement, Usable {
   /** Where the agreement stands, once it was made before the payment. */
   agreedIn?: Landed;
+  /**
+   * What the agreement itself moved, on a ledger that cannot move nothing. It is no part of the price, and `money`
+   * says nothing of it.
+   */
+  agreedFor?: Pick<Price, "amount" | "currency" | "text">;
   /** Why `save` did not keep the seller's answer. The purchase goes on without. */
   unsaved?: string;
 }
@@ -233,11 +267,13 @@ export interface Agreed extends FromAccept {
 export interface Bought extends FromAccept {
   outcome: "bought";
   /**
-   * `here`: they are `response`. `gone`: the seller has none to give, or no more. `not-ready`: not released yet. `not-given`:
-   * not with this answer. `reason` says why, where the seller does.
+   * `here`: they are `response`. `gone`: the seller has none to give, or no more. `not-ready`: not released yet.
+   * `not-given`: not with this answer. `reason` says why, where the seller does.
    */
   goods: "here" | "gone" | "not-ready" | "not-given";
-  /** The seller's answer as it came, when there was one. A redirect is not followed. */
+  /**
+   * The seller's answer as it came, when there was one and its body is still to be read. A redirect is not followed.
+   */
   response?: Response;
   /** Where a payment on a public ledger stands. */
   paidIn?: Landed;

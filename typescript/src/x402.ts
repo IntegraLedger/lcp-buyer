@@ -1,7 +1,7 @@
-// x402 version 2, the `exact` scheme on EVM networks: the authorization's nonce is H itself. Every step that places H or
-// reads it back is @integraledger/lcp's.
+// x402 version 2, and its `exact` scheme: how an offer is read, a payment is presented and a receipt is understood.
+// The act itself is made by the part of the ledger that it stands on. Every step that places H or reads it back is
+// @integraledger/lcp's.
 import { hashesEqual } from "@integraledger/lcp-core";
-import { domainOf, payloadFromSignedAct } from "@integraledger/lcp/pairings/x402-exact-evm";
 import {
   HEADERS,
   PLACES,
@@ -13,10 +13,14 @@ import {
   type PaymentRequired,
   type PaymentRequirements,
 } from "@integraledger/lcp/protocols/x402";
-import { nameOf, signAct, textOf, whyNot } from "./eip3009.js";
-import { given, isObject, jsonIn, messageOf, textIn } from "./http.js";
-import type { PaymentProtocol } from "./protocol.js";
+import { failed } from "./errors.js";
+import { jsonIn } from "./http.js";
+import { endIn } from "./life.js";
+import { accountFor, whyNotBy, x402PartFor, type Payers } from "./payers.js";
+import { amountOf, nameOf, textOf, whyNotFor } from "./prices.js";
+import type { PaymentProtocol, PriceRead } from "./protocol.js";
 import type { Json, Price } from "./types.js";
+import { given, isObject, messageOf, must, textIn } from "./values.js";
 
 const PAYMENT_RESPONSE = "PAYMENT-RESPONSE";
 
@@ -32,23 +36,30 @@ function hasLegalContext(offer: Json): boolean {
 
 const offerOf = (offer: unknown) => offer as PaymentRequired;
 
-/** Reads one of the seller's requirements as a price, or gives why it cannot be paid here. */
-function priceOf(requirement: PaymentRequirements): Price | string {
-  const { network, asset: currency, amount, payTo: to, maxTimeoutSeconds: seconds, extra } = requirement;
+/**
+ * The member of a requirement's `extra` by which a seller says that it asks for the agreement alone, where its ledger
+ * cannot move 0.
+ */
+const AGREES_ONLY = "lcpAgreement";
+
+const whyNotAt = (ask: () => string | undefined): string | undefined => {
   try {
-    domainOf(requirement);
+    return ask();
   } catch (error) {
     return messageOf(error);
   }
-  const contract = extra?.["verifyingContract"];
-  if (contract !== undefined && textIn(contract)?.toLowerCase() !== currency.toLowerCase()) {
-    return "it asks for a signature for a contract other than the token";
-  }
-  const why = whyNot({ amount, currency, to, seconds });
-  if (why !== undefined) return why;
+};
+
+/**
+ * Reads one of the seller's requirements as a price, and why it cannot be paid. A price that nobody could sign for is
+ * none.
+ */
+function priceOf(requirement: PaymentRequirements, h: Uint8Array, by: Payers): PriceRead {
+  const { network, asset: currency, amount, payTo: to, maxTimeoutSeconds: seconds, extra } = requirement;
+  const isMarked = extra?.[AGREES_ONLY] === true;
   // How long it lives is shown beside the price, and changes no price.
   const { maxTimeoutSeconds: _, ...named } = requirement;
-  return {
+  const price: Price = {
     id: nameOf({ protocol: "x402", ...named }),
     amount,
     currency,
@@ -57,11 +68,18 @@ function priceOf(requirement: PaymentRequirements): Price | string {
     network,
     intent: "charge",
     seconds,
-    // A payment of nothing buys nothing by itself: it makes the agreement.
-    agreesOnly: amount === "0",
+    // A payment of nothing buys nothing by itself: it makes the agreement. So does one that the seller marks as no
+    // price.
+    agreesOnly: amount === "0" || isMarked,
     header: HEADERS.paymentSignature,
     request: { ...requirement },
   };
+  const part = x402PartFor(price, by);
+  const why = whyNotAt(() => part?.whyNot(requirement, h)) ?? whyNotFor(price);
+  if (why !== undefined) return part === undefined ? { price, why } : { why };
+  if (part !== undefined && isMarked && !part.isLeast(requirement))
+    return { why: `it is called an agreement alone, and asks for more than that moves: ${amountOf(price)}` };
+  return { price, ...given({ why: whyNotBy(price, by) }) };
 }
 
 export const x402: PaymentProtocol = {
@@ -69,7 +87,7 @@ export const x402: PaymentProtocol = {
 
   readOffer(response) {
     const header = response.headers.get(HEADERS.paymentRequired);
-    const seen = jsonIn(header, "base64");
+    const seen = jsonIn(header);
     if (header === null || seen === undefined || !hasLegalContext(seen)) return { is: "no-agreement" };
     try {
       const offer = decodePaymentRequiredHeader(header);
@@ -79,44 +97,47 @@ export const x402: PaymentProtocol = {
       }
       return { is: "offer", h: read.hash, legalContextUrl: read.legalContextUrl, offer: { ...offer } };
     } catch (error) {
-      return { is: "broken", reason: `the offer's legal context is broken: ${messageOf(error)}` };
+      return { is: "broken", reason: `the seller's offer cannot be read: ${messageOf(error)}` };
     }
   },
 
-  prices(offer) {
-    const read = offerOf(offer).accepts.map((one) => ({ one, price: priceOf(one) }));
-    return {
-      payable: read.flatMap(({ price }) => (typeof price === "string" ? [] : [price])),
-      unpayable: read.flatMap(({ one, price }) =>
-        typeof price === "string" ? [`${one.scheme} on ${one.network}: ${price}`] : [],
-      ),
-    };
+  prices(offer, by) {
+    const h = readPaymentRequired(offerOf(offer))?.hash;
+    if (h === undefined) throw failed("bad-form", "the offer has no legal context");
+    return offerOf(offer).accepts.map((one) => {
+      const { why, ...read } = priceOf(one, h, by);
+      return why === undefined ? read : { ...read, why: `${one.scheme} on ${one.network}: ${why}` };
+    });
   },
 
-  async sign(signer, offer, price, h, until) {
+  async prepare(by, offer, price, h, life) {
     const { resource, extensions } = offerOf(offer);
     const accepted = price.request as unknown as PaymentRequirements;
-    const act = await signAct(signer, domainOf(accepted), price, h, until);
-    const payment: PaymentPayload = {
-      x402Version: 2,
-      resource,
-      accepted,
-      payload: { ...payloadFromSignedAct(act, accepted) },
-      ...given({ extensions }),
-    };
-    const named = readPaymentPayload(payment);
-    if (named === null || !hashesEqual(named.hash, h)) throw new Error("the payment does not name H");
-    return {
-      does: price.agreesOnly ? "agrees" : "pays",
-      price,
-      headers: { [price.header]: encodePaymentSignatureHeader(payment) },
-      until: until.toISOString(),
-      signer: signer.address,
+    const { address, x402: pays } = must(accountFor(price, by), "account that pays this price");
+    const sign = await must(pays, "way to pay by x402").prepare(accepted, h, life);
+    return async () => {
+      const act = await sign();
+      const payment: PaymentPayload = {
+        x402Version: 2,
+        resource,
+        accepted,
+        payload: act.payload,
+        ...given({ extensions }),
+      };
+      const named = readPaymentPayload(payment);
+      if (named === null || !hashesEqual(named.hash, h)) throw failed("disagree", "the payment does not name H");
+      return {
+        does: price.agreesOnly ? "agrees" : "pays",
+        price,
+        headers: { [price.header]: encodePaymentSignatureHeader(payment) },
+        ...endIn(act, life),
+        signer: address,
+      };
     };
   },
 
   readReceipt(response) {
-    const receipt = jsonIn(response.headers.get(PAYMENT_RESPONSE), "base64");
+    const receipt = jsonIn(response.headers.get(PAYMENT_RESPONSE));
     if (receipt === undefined) return {};
     const reference = textIn(receipt["transaction"]);
     const network = textIn(receipt["network"]);

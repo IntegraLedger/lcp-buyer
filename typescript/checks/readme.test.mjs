@@ -8,13 +8,35 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { build } from "esbuild";
+import { generateSeed } from "ripple-keypairs";
 import { generatePrivateKey } from "viem/accounts";
+import { ed25519 } from "@noble/curves/ed25519";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { blake2b } from "@noble/hashes/blake2";
+import { addressOf } from "@integraledger/lcp/rails/algorand";
+import { writeAddress } from "@integraledger/lcp/rails/cardano";
+import { keys } from "./ledgers.mjs";
+import { Keypair } from "@stellar/stellar-sdk";
 import { LIMIT } from "./meet.mjs";
 import { openSeller } from "./seller.mjs";
 
 const run = promisify(execFile);
 const own = fileURLToPath(new URL("..", import.meta.url));
-const SAMPLES = ["on-ledger", "by-card", "for-an-ai", "after-a-crash"];
+const SAMPLES = [
+  "on-ledger",
+  "by-card",
+  "for-an-ai",
+  "after-a-crash",
+  "hedera",
+  "tempo",
+  "stellar",
+  "xrpl",
+  "algorand",
+  "solana",
+  "cardano",
+];
+const BLOCKHASH = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 let folder;
 
 /** Runs a sample in a folder, with lines of ours after it. `https://seller.example` is the seller, and /token makes a token. */
@@ -22,13 +44,13 @@ async function runSample(name, seller, more = "") {
   const text = await readFile(join(folder, `${name}.ts`), "utf8");
   const file = join(folder, `run-${randomUUID()}.ts`);
   await writeFile(file, `import "./addresses.mjs";\n${text}\n${more}`);
-  const env = { ...process.env, BUYER_KEY: seller.key, SELLER: seller.url };
+  const env = { ...process.env, BUYER_KEY: seller.key, SELLER: seller.url, ...seller.env };
   const { stdout } = await run(process.execPath, [file], { cwd: seller.folder, env });
   return stdout;
 }
 
-async function meet(t, sells) {
-  const seller = await openSeller({ sells, address: "https://seller.example" });
+async function meet(t, sells, more) {
+  const seller = await openSeller({ sells, ...more, address: "https://seller.example" });
   t.after(seller.close);
   return Object.assign(seller, { key: generatePrivateKey(), folder: await mkdtemp(join(folder, "cwd-")) });
 }
@@ -46,9 +68,35 @@ describe("the README's samples", { concurrency: true, timeout: LIMIT }, () => {
       `const real = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const { host, pathname } = new URL(url);
+  if (host === "soroban-testnet.stellar.org") {
+    const { id, method } = JSON.parse(init.body);
+    if (method !== "getLatestLedger") throw new Error("the sample asks for " + method);
+    return Response.json({ jsonrpc: "2.0", id, result: { sequence: 5000 } });
+  }
+  if (host === "s.altnet.rippletest.net:51234") {
+    const { method, params } = JSON.parse(init.body);
+    if (method !== "account_info" || !params[0].account.startsWith("r")) throw new Error("the sample asks otherwise");
+    return Response.json({ result: { account_data: { Sequence: 41 }, ledger_current_index: 5000 } });
+  }
+  if (host === "testnet-api.algonode.cloud") return Response.json({ "last-round": 5000, "min-fee": 1000 });
+  if (host === "api.devnet.solana.com") {
+    const { id, method } = JSON.parse(init.body);
+    const values = { getLatestBlockhash: { blockhash: ${JSON.stringify(BLOCKHASH)} }, getTokenSupply: { decimals: 6 } };
+    return Response.json({ jsonrpc: "2.0", id, result: { value: values[method] } });
+  }
+  if (host === "preprod.koios.rest") {
+    if (pathname.endsWith("/epoch_params"))
+      return Response.json([{ min_fee_a: 44, min_fee_b: 155381, coins_per_utxo_size: "43" }]);
+    const plain = { tx_hash: "0e".repeat(32), value: "9000000", datum_hash: null, inline_datum: null, reference_script: null };
+    const token = { policy_id: "aa".repeat(28), asset_name: null, quantity: "7" };
+    return Response.json([
+      { ...plain, tx_index: 0, value: "99000000", datum_hash: "0f".repeat(32), asset_list: [] },
+      { ...plain, tx_index: 1, asset_list: [token] },
+    ]);
+  }
   if (host === "your-server.example") return Response.json({ token: "spt_1" });
   if (host !== "seller.example") throw new Error("no such address here: " + url);
-  const answer = await real(process.env.SELLER + (pathname === "/report" ? "/mpp" : pathname), init);
+  const answer = await real(process.env.SELLER + (pathname === "/report" ? (process.env.AT ?? "/mpp") : pathname), init);
   return Object.defineProperty(answer, "url", { value: String(url) });
 };
 // The samples wait ten seconds for goods. Here that is a fifth of one.
@@ -78,6 +126,40 @@ globalThis.setTimeout = (run, ms, ...more) => later(run, ms === 10_000 ? 200 : m
     });
   });
 
+  it("the table of ledgers has every entry, what it needs beside it, and what it adds to a bundle", async () => {
+    const { exports, peerDependencies } = JSON.parse(await readFile(join(own, "package.json"), "utf8"));
+    const readme = await readFile(join(own, "README.md"), "utf8");
+    const rows = [
+      ...readme.matchAll(
+        /^\| ([^|]+) \| [^|]+ \| `@integraledger\/lcp-buyer\/(\w+)` \| ([^|]+) \| ([\d.]+) (KB|MB) more/gm,
+      ),
+    ];
+    const names = Object.keys(exports).filter((name) => ![".", "./folder"].includes(name));
+    assert.deepEqual(rows.map(([, , entry]) => `./${entry}`).sort(), names.sort());
+    const beside = rows.flatMap(([, , , needs]) => [...needs.matchAll(/`([^`]+)`/g)].map(([, name]) => name));
+    assert.deepEqual(
+      beside.sort(),
+      Object.keys(peerDependencies)
+        .filter((name) => name !== "viem")
+        .sort(),
+    );
+    const sizeOf = async (more) => {
+      const contents = `export { lcpBuyer } from "./dist/index.js";${more}`;
+      const how = { bundle: true, minify: true, format: "esm", platform: "browser", write: false };
+      const { outputFiles } = await build({ stdin: { contents, resolveDir: own }, ...how });
+      return outputFiles[0].contents.length / 1000;
+    };
+    const alone = await sizeOf("");
+    for (const [, , entry, , said, unit] of rows) {
+      const adds = (await sizeOf(`export { ${entry} } from "./dist/${entry}.js";`)) - alone;
+      const about = Number(said) * (unit === "MB" ? 1000 : 1);
+      assert.ok(
+        Math.abs(adds - about) <= Math.max(2, about * 0.05),
+        `${entry} adds ${adds} KB, and the page says ${about}`,
+      );
+    }
+  });
+
   it("the first buys on the ledger, and says what happened when it does not", async (t) => {
     const seller = await meet(t, "on-ledger");
     assert.match(await runSample("on-ledger", seller), /One report[^]*0\.01 USDC\nthe report/);
@@ -85,6 +167,94 @@ globalThis.setTimeout = (run, ms, ...more) => later(run, ms === 10_000 ? 200 : m
     assert.match(await runSample("on-ledger", seller), /payment-not-accepted The offer is still open/);
     const byCard = await meet(t, "by-card");
     assert.match(await runSample("on-ledger", byCard), /agreed The agreement is made, and binds the buyer/);
+  });
+
+  it("the one on Hedera buys there, and says what happened when it does not", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["hedera"] });
+    const secret = secp256k1.utils.randomPrivateKey();
+    const account = "0.0.5005";
+    keys.set(account, { kind: "ecdsaSecp256k1", publicKey: secp256k1.getPublicKey(secret, true) });
+    seller.env = { AT: "/x402", HEDERA_KEY: Buffer.from(secret).toString("hex"), HEDERA_ACCOUNT: account };
+    assert.match(await runSample("hedera", seller), /One report[^]* 10000 0\.0\.0\nthe report/);
+    assert.deepEqual([seller.acts.length, seller.acts[0].signer], [1, account]);
+    seller.funded = false;
+    assert.match(await runSample("hedera", seller), /payment-not-accepted The offer is still open/);
+  });
+
+  it("the one on Tempo buys there, and says what happened when it does not", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["tempo"] });
+    seller.env = { TEMPO_KEY: seller.key };
+    assert.match(
+      await runSample("tempo", seller),
+      /One report[^]* 10000 0x20c0000000000000000000000000000000000000\nthe report/,
+    );
+    assert.equal(seller.acts.length, 1);
+    seller.funded = false;
+    assert.match(await runSample("tempo", seller), /payment-not-accepted The offer is still open/);
+  });
+
+  it("the one on Stellar asks a node for the present ledger, and buys there", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["stellar"] });
+    seller.env = { AT: "/x402", STELLAR_SECRET: Keypair.random().secret() };
+    assert.match(await runSample("stellar", seller), /One report[^]* 10000 CBIELTK6[A-Z0-9]+\nthe report/);
+    assert.deepEqual([seller.acts.length, seller.acts[0].act.lastLedger], [1, 5012]);
+    seller.funded = false;
+    assert.match(await runSample("stellar", seller), /payment-not-accepted The offer is still open/);
+  });
+
+  it("the one on the XRP Ledger asks a node for the account's number, and buys there", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["xrpl"] });
+    seller.env = { AT: "/x402", XRPL_SEED: generateSeed() };
+    assert.match(await runSample("xrpl", seller), /One report[^]* 10000 XRP\nthe report/);
+    const [{ act }] = seller.acts;
+    assert.deepEqual([seller.acts.length, act.number, act.lastLedger, act.fee], [1, 41, 5012, 12n]);
+    // Another account: the number of this one is used up.
+    seller.env.XRPL_SEED = generateSeed();
+    seller.funded = false;
+    assert.match(await runSample("xrpl", seller), /payment-not-accepted The offer is still open/);
+  });
+
+  it("the one on Algorand asks a node for the present round, and buys there", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["algorand"] });
+    const secret = ed25519.utils.randomPrivateKey();
+    const address = addressOf(ed25519.getPublicKey(secret));
+    seller.env = { AT: "/x402", ALGORAND_KEY: Buffer.from(secret).toString("hex"), ALGORAND_ACCOUNT: address };
+    assert.match(await runSample("algorand", seller), /One report[^]* 10000 10458941\nthe report/);
+    const [{ act, signer }] = seller.acts;
+    assert.deepEqual([seller.acts.length, signer, act.lastRound, act.feePayer.fee], [1, address, 5020, 2000n]);
+    seller.funded = false;
+    assert.match(await runSample("algorand", seller), /payment-not-accepted The offer is still open/);
+  });
+
+  it("the one on Solana asks a node for the blockhash and the token's decimals, and buys there by both protocols", async (t) => {
+    const secret = ed25519.utils.randomPrivateKey();
+    const key = [...secret, ...ed25519.getPublicKey(secret)];
+    for (const AT of ["/x402", "/mpp"]) {
+      const seller = await meet(t, "on-ledger", { on: ["solana"] });
+      seller.env = { AT, SOLANA_KEY: JSON.stringify(key) };
+      assert.match(
+        await runSample("solana", seller),
+        /One report[^]* 10000 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU\nthe report/,
+      );
+      const [{ act }] = seller.acts;
+      assert.deepEqual([seller.acts.length, act.lifetime, act.decimals], [1, BLOCKHASH, 6]);
+      seller.funded = false;
+      assert.match(await runSample("solana", seller), /payment-not-accepted The offer is still open/);
+    }
+  });
+
+  it("the one on Cardano asks an indexer what the account holds, and buys there", async (t) => {
+    const seller = await meet(t, "on-ledger", { on: ["cardano"] });
+    const secret = ed25519.utils.randomPrivateKey();
+    const address = writeAddress(Uint8Array.of(0x60, ...blake2b(ed25519.getPublicKey(secret), { dkLen: 28 })));
+    seller.env = { AT: "/x402", CARDANO_KEY: Buffer.from(secret).toString("hex"), CARDANO_ACCOUNT: address };
+    assert.match(await runSample("cardano", seller), /One report[^]* 10000 lovelace\nthe report/);
+    const [{ act }] = seller.acts;
+    // The output with a datum is left alone, and the token comes back.
+    assert.deepEqual([seller.acts.length, act.inputs], [1, [`${"0e".repeat(32)}#1`]]);
+    assert.equal(act.outputs[1].holds[`${"aa".repeat(28)}.`], 7n);
+    seller.funded = false;
+    assert.match(await runSample("cardano", seller), /payment-not-accepted The offer is still open/);
   });
 
   it("the second buys by card, up to its limit", async (t) => {
@@ -109,6 +279,18 @@ console.log(asked + "\\n" + (await text(tools.accept(h))) + "\\n" + (await text(
       assert.deepEqual([JSON.parse(told).outcome, JSON.parse(told).response], ["bought", "the report\n"]);
     }
     assert.match(instructions.join("\n"), /Accepting signs the agreement named by its H/);
+  });
+
+  it("the tools, against a seller with one agreement for two things: whoever asked for the second buys nothing of the first", async (t) => {
+    const seller = await meet(t, "on-ledger", { isOneSale: true });
+    seller.units = "900000";
+    const loop = `const read = async (told: Promise<unknown>) => JSON.parse(JSON.stringify(await told));
+const first = await read(tools.ask("https://seller.example/x402"));
+const second = await read(tools.ask("https://seller.example/report"));
+console.log(JSON.stringify([first.outcome, second, await tools.accept(second.h ?? "none")]));`;
+    const [first, second, accepted] = JSON.parse(await runSample("for-an-ai", seller, loop));
+    assert.deepEqual([first, second.outcome, second.h], ["agreement-offered", "agreement-unavailable", undefined]);
+    assert.deepEqual([accepted.outcome, seller.ledger.size], ["not-allowed", 0]);
   });
 
   it("the tools hold the limit in code, and tell of a seller that is not there", async (t) => {

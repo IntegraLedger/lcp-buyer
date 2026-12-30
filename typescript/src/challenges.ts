@@ -1,6 +1,14 @@
-// The challenges of the Payment protocol, MPP, in a seller's answer: for a ledger's payment (mpp.ts) and for a card's (card.ts).
-import { HEADERS, SCHEME, decodeChallengeHeader, type Challenge } from "@integraledger/lcp/protocols/mpp";
-import { given } from "./http.js";
+// The challenges of the Payment protocol, MPP, in a seller's answer: for a ledger's payment (mpp.ts) and for a card's
+// (card.ts).
+import {
+  HEADERS,
+  SCHEME,
+  decodeChallengeHeader,
+  decodeRequest,
+  type Challenge,
+} from "@integraledger/lcp/protocols/mpp";
+import type { Price } from "./types.js";
+import { given, textIn } from "./values.js";
 
 /** The parts of a header's value between the commas that stand outside a quoted string. */
 function parts(value: string): string[] {
@@ -21,8 +29,9 @@ function parts(value: string): string[] {
 }
 
 /**
- * Every Payment challenge of an answer, in the seller's order. One header can hold several challenges, of several schemes
- * (RFC 9110, section 11.6.1). One that cannot be read asks for nothing here, and may name an agreement all the same.
+ * Every Payment challenge of an answer, in the seller's order. One header can hold several challenges, of several
+ * schemes (RFC 9110, section 11.6.1). One that cannot be read asks for nothing here, and may name an agreement all
+ * the same.
  */
 export function challengesIn(response: Response): { challenges: Challenge[]; unreadable: { opaque?: string }[] } {
   const written: string[] = [];
@@ -42,4 +51,12 @@ export function challengesIn(response: Response): { challenges: Challenge[]; unr
     }
   }
   return { challenges, unreadable };
+}
+
+/** What any challenge asks for, or undefined when it asks for no amount in a currency. */
+export function termsIn(challenge: Challenge): Pick<Price, "amount" | "currency" | "header" | "request"> | undefined {
+  const { header = HEADERS.credential } = challenge;
+  const request = decodeRequest(challenge.request);
+  const [amount, currency] = [textIn(request["amount"]), textIn(request["currency"])];
+  return amount === undefined || currency === undefined ? undefined : { amount, currency, header, request };
 }

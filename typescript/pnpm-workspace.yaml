@@ -3,5 +3,9 @@ trustPolicy: no-downgrade
 strictDepBuilds: true
 
 minimumReleaseAgeExclude:
-  - '@integraledger/lcp-core@0.2.0'
-  - '@integraledger/lcp@0.11.0'
+  - '@integraledger/lcp-core@1.0.0'
+  - '@integraledger/lcp@1.0.0'
+
+# It fetches its program again where that is missing, and it is not.
+permissions:
+  esbuild: { build: false }

@@ -1,10 +1,11 @@
 // What a seller's answer to something that was sent says of it.
 import { writeHashHex } from "@integraledger/lcp-core";
 import { readAsks } from "./card.js";
-import { given, jsonInBody, reasonIn, textIn } from "./http.js";
+import { jsonInBody, reasonIn } from "./http.js";
 import type { PaymentProtocol } from "./protocol.js";
 import { TABLE } from "./shared.js";
 import type { Bought, Json, Price, PurchaseRecord, Sent, Word } from "./types.js";
+import { given, textIn } from "./values.js";
 
 export interface Answer {
   word: Word;
@@ -30,12 +31,12 @@ function goodsIn({ status }: Response): Bought["goods"] {
 }
 
 /**
- * A seller that sends `LCP-Outcome` says plainly how the sale stands. For one that does not, the protocol's own receipt is
- * read, and whatever is not plain is `still-working`. There a refusal is plain only when every earlier sending was
- * answered: otherwise the first may be the reason for it.
+ * A seller that sends `LCP-Outcome` says plainly how the sale stands. For one that does not, the protocol's own
+ * receipt is read, and whatever is not plain is `still-working`. There a refusal is plain only when every earlier
+ * sending was answered: otherwise the first may be the reason for it.
  *
- * It reads the body, but for the two answers whose body is the seller's own: what was bought, and the seller's refusal. `now`
- * is the present time in milliseconds, for a seller that does not say when it answered.
+ * It reads the body, but for the two answers whose body is the seller's own: what was bought, and the seller's
+ * refusal. `now` is the present time in milliseconds, for a seller that does not say when it answered.
  */
 export async function readAnswer(
   protocol: PaymentProtocol,

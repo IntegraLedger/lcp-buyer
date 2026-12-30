@@ -1,0 +1,18 @@
+name: pnpm
+description: Fetches pnpm from the npm registry, checks its two files against their SHA-512 and puts it on PATH.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -eu
+        version=12.11.2
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/pnpm.tgz" "https://registry.npmjs.org/pnpm/-/pnpm-$version.tgz"
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/pnpm-exe.tgz" "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-$version.tgz"
+        echo "25a51652a196785af5f28bda6dfe8dc582ebefa4ac1d180221ce1390231c5fb76637822ea4b6e4633ce74acdcb0a77f725af11bad38177fdeddaee818a955cb9  $RUNNER_TEMP/pnpm.tgz" | sha512sum -c -
+        echo "14aed029edb8018829a49c0ede6a68a18a6d76ebaf206a8a24f8b969cecc7675a48d4cb8e8905f621096d20ae7916282f1839fd31faf1af8ae42a2448f74a941  $RUNNER_TEMP/pnpm-exe.tgz" | sha512sum -c -
+        mkdir "$RUNNER_TEMP/pnpm"
+        tar -xzf "$RUNNER_TEMP/pnpm-exe.tgz" -C "$RUNNER_TEMP/pnpm" --strip-components=1 package/pnpm
+        tar -xzf "$RUNNER_TEMP/pnpm.tgz" -C "$RUNNER_TEMP/pnpm" --strip-components=1 package/dist
+        echo "$RUNNER_TEMP/pnpm" >> "$GITHUB_PATH"

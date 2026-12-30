@@ -26,7 +26,10 @@
   },
   "sentences": {
     "agreement-offered": "Read the agreement and the price. Accepting this agreement, named by its H, signs it and binds the buyer. Accept it or leave it.",
-    "agreement-first": "Accepting pays nothing yet: the price is in the agreement, and the seller asks for it next.",
+    "agreement-first": "Accepting pays nothing yet. The seller asks for its price next: look in the agreement for what you will owe.",
+    "agreement-moves": "Accepting makes the agreement alone, and moves {amount} with it, for this ledger cannot move nothing. The seller asks for its price next: look in the agreement for what you will owe.",
+    "agreement-moved": "The agreement itself moved {amount}, which is no part of the price.",
+    "own-fee": "The ledger's own fee is yours to pay beside the price, and so is any coin that this ledger sends along with a token.",
     "agreed": "The agreement is made, and binds the buyer. Compare the prices with the agreement. To pay one, accept again and name its id in `pays`. Or leave it.",
     "nothing-asked": "The agreement is made, and binds the buyer. The seller's answer asks for no payment that can be read here. Contact the seller and give it H. Asking again makes another agreement.",
     "no-card": "This agent has no way to pay: tell your developer that `card` is not set.",
@@ -34,6 +37,8 @@
     "price-changed": "The offer is still open, and what it asks for has changed. To take a price, accept again and name its id in `pays`. Or leave it.",
     "still-owed": "The agreement stands, and the payment is still owed. Read the reason. To pay, accept again and name a price's id in `pays`. Or leave it.",
     "ended": "This sale has ended. To buy, ask again: it is a new agreement and a new decision.",
+    "signed-once": "The time for what you signed is over, and on this ledger one agreement is signed once. To buy, ask again: it is a new agreement and a new decision.",
+    "estimated": "That time is an estimate: look at your own account before you buy again.",
     "still-working": "This purchase is not finished. Continue it. If it does not finish, contact the seller and give it H.",
     "stopped": "This purchase has stopped at the seller. Contact the seller and give it H. You can continue it later.",
     "bought": "The purchase is done. Use the goods, and keep the agreement and H.",
@@ -42,7 +47,8 @@
     "goods-not-given": "The purchase is done, and the goods did not come with this answer. Read the reason. Continue it to collect them.",
     "may-have-moved": "The money may have moved: asking again, or paying another way, can pay twice.",
     "still-usable": "What you signed can still be used until {until}. Before then a new agreement, or another price of this one, can pay twice.",
-    "unfinished": "You have an unfinished purchase of this same thing: `unfinished` names it. Continue that one. Accepting this one as well can pay twice.",
+    "unfinished": "You have an unfinished purchase of this same thing: `unfinished` names it. Continue that one. Taking this offer as well can pay twice.",
+    "still-lands": "A payment that you signed before for this same thing can still be taken: `unfinished` names it. Wait until {until}. Taking this offer before then can pay twice.",
     "not-text": "This agreement is not text, so it cannot be shown to you here. Do not accept it by yourself: ask your owner.",
     "login-replaced": "Your request has a login of its own in `Authorization`, and the payment would go in its place.",
 
@@ -50,7 +56,7 @@
     "seller-declined": "The seller did not sell. Read the reason. You can ask again later.",
     "no-agreement": "This seller asks for a payment and offers no agreement, so nothing was paid. Follow your developer's rule for such a seller.",
     "hash-mismatch": "The agreement at the seller's link is not the one its H names. Do not buy, and tell the owner of this agent.",
-    "agreement-unavailable": "The seller's agreement could not be read, so there is nothing to accept. Ask again later, or tell your developer the reason.",
+    "agreement-unavailable": "The seller's agreement cannot be used, so there is nothing to accept. Ask again later, or tell your developer the reason.",
     "cannot-pay": "The seller offers an agreement, but takes no payment that this agent can make. Tell your developer the reason."
   }
 }

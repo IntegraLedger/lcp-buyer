@@ -4,7 +4,21 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { lcpBuyer, standing } from "@integraledger/lcp-buyer";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { LIMIT, agreed, is, isBought, lose, meet, say, sendings, sleeping } from "./meet.mjs";
+import { decodeChallengeHeader, encodeCredentialHeader } from "@integraledger/lcp/protocols/mpp";
+import {
+  LIMIT,
+  agreed,
+  asks,
+  cardRequest,
+  is,
+  isBought,
+  lose,
+  meet,
+  say,
+  saysNo,
+  sendings,
+  sleeping,
+} from "./meet.mjs";
 import { NETWORK, TOKEN } from "./seller.mjs";
 
 describe("asking", { concurrency: true, timeout: LIMIT }, () => {
@@ -40,6 +54,27 @@ describe("asking", { concurrency: true, timeout: LIMIT }, () => {
     }
   });
 
+  for (const [what, written, outcome] of [
+    ["a number that a double holds, and in its shortest form", "9007199254740992", "agreement-offered"],
+    ["a number that is another one once a double holds it", "0.10000000000000001", "agreement-unavailable"],
+    ["a zero with a sign", "-0", "agreement-unavailable"],
+    ["half of a character", '"\\ud800"', "agreement-unavailable"],
+  ]) {
+    it(`an offer with ${what}: ${outcome}`, async (t) => {
+      const answers = async ({ agreement, go }) => {
+        if (agreement) return undefined;
+        const offer = Buffer.from((await go()).headers.get("PAYMENT-REQUIRED"), "base64").toString();
+        const changed = offer.replace('"extra":{', `"extra":{"note":${written},`);
+        assert.notEqual(changed, offer);
+        return say(undefined, 402, {}, { "PAYMENT-REQUIRED": Buffer.from(changed).toString("base64") });
+      };
+      const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, answers });
+      const asked = await buyer.ask(`${seller.url}/x402`);
+      assert.equal(asked.outcome, outcome);
+      if (outcome === "agreement-unavailable") assert.match(asked.reason, /^the seller's offer cannot be read: /);
+    });
+  }
+
   it("the same thing again, while a payment for it may have moved money: `next` says so before anything else", async (t) => {
     const answers = ({ pays }) => (pays ? lose() : undefined);
     const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, answers });
@@ -52,6 +87,110 @@ describe("asking", { concurrency: true, timeout: LIMIT }, () => {
       again.next,
       /^You have an unfinished purchase of this same thing[^]*can pay twice\. Read the agreement/,
     );
+  });
+
+  for (const protocol of ["x402", "mpp"]) {
+    for (const word of ["not-taken", "ended"]) {
+      it(`${protocol}, the same thing again after \`${word}\`: what was signed can still be taken, and \`next\` says to wait`, async (t) => {
+        let now = Date.now();
+        const answers = ({ pays }) => (pays ? say(word) : undefined);
+        const { seller, buyer, settings, saved } = await meet(t, {
+          seller: { sells: "on-ledger" },
+          answers,
+          clock: () => now,
+        });
+        const ask = (by = buyer) => by.ask(`${seller.url}/${protocol}`);
+        const [first, second] = [await ask(), await ask()];
+        const told = [await buyer.accept(first.h), await buyer.accept(second.h)];
+        const both = told.map(({ h, outcome, until }) => ({ h, outcome, money: "not-taken", until }));
+        const last = told[1].until > told[0].until ? told[1].until : told[0].until;
+        for (const by of [buyer, lcpBuyer({ ...settings, records: [saved.at(-1)] })]) {
+          const { unfinished, next } = await ask(by);
+          assert.deepEqual(unfinished, by === buyer ? both : both.slice(1));
+          assert.match(
+            next,
+            new RegExp(
+              `^A payment [^]*can still be taken[^]*Wait until ${by === buyer ? last : told[1].until}[^]*Read the agreement`,
+            ),
+          );
+          saysNo({ next }, "unfinished");
+        }
+        now = Date.parse(last);
+        const later = await ask();
+        assert.deepEqual(later.unfinished, []);
+        assert.match(later.next, /^Read the agreement/);
+      });
+    }
+
+    it(`${protocol}, a seller with one agreement for every sale: \`forget\` drops no payment that can still be taken`, async (t) => {
+      let now = Date.now();
+      let word = "not-taken";
+      const { seller, buyer } = await meet(t, {
+        seller: { sells: "on-ledger", isOneSale: true },
+        answers: ({ pays }) => (pays ? say(word) : undefined),
+        clock: () => now,
+      });
+      const { h } = await buyer.ask(`${seller.url}/${protocol}`);
+      const { until } = await buyer.accept(h);
+      const refused = { code: "would-forget", message: new RegExp(until) };
+      assert.throws(() => buyer.forget(h), refused);
+      assert.equal(buyer.record(h).sent.length, 1);
+      word = "still-working";
+      await buyer.continue(h, sendings(1));
+      assert.throws(() => buyer.forget(h.toUpperCase().replace("0X", "0x")), refused);
+      now = Date.parse(until);
+      buyer.forget(h);
+      assert.equal(buyer.record(h), undefined);
+    });
+  }
+
+  it("the seller offers no agreement the next time: `next` warns all the same, for an ordinary client may pay now", async (t) => {
+    for (const [word, warned] of [
+      ["still-working", /^You have an unfinished purchase of this same thing/],
+      ["ended", /^A payment that you signed before for this same thing can still be taken/],
+    ]) {
+      let isPlain = false;
+      const headers = { "WWW-Authenticate": 'Payment id="1", realm="r", method="m", intent="charge", request="e30"' };
+      const answers = ({ pays }) => (pays ? say(word) : isPlain ? say(undefined, 402, {}, headers) : undefined);
+      const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger" }, answers });
+      const ask = () => buyer.ask(`${seller.url}/x402`);
+      const { h } = await ask();
+      isPlain = true;
+      const first = await ask();
+      is(first, "no-agreement", undefined, "not-moved");
+      assert.match(first.next, /^This seller asks for a payment and offers no agreement/);
+      await buyer.accept(h, sendings(1));
+      const { next } = await ask();
+      assert.match(next, warned);
+      assert.match(next, /can pay twice\. This seller asks for a payment/);
+    }
+  });
+
+  it("`forget` drops what was bought, and nothing while its payment is being made", async (t) => {
+    const [begun, may] = [Promise.withResolvers(), Promise.withResolvers()];
+    const { seller, buyer, settings } = await meet(t, { seller: { sells: "on-ledger" } });
+    const slow = {
+      ...settings.signer,
+      signTypedData: async (typed) => {
+        begun.resolve();
+        await may.promise;
+        return settings.signer.signTypedData(typed);
+      },
+    };
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    const paying = buyer.accept(h, { signer: slow });
+    await begun.promise;
+    let refused;
+    try {
+      buyer.forget(h);
+    } catch (error) {
+      refused = error.code;
+    }
+    may.resolve();
+    isBought(await paying);
+    assert.equal(refused, "would-forget");
+    buyer.forget(h);
+    assert.equal(buyer.record(h), undefined);
   });
 
   it("an agreement that is not text: `next` says that it cannot be shown", async (t) => {
@@ -201,6 +340,39 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
     is(await buyer.accept(other, { pays: agreement.id }), "agreed", "open", "not-moved");
   });
 
+  for (const sells of ["on-ledger", "by-card"]) {
+    for (const how of ["fails after it wrote", "is slower than the call"]) {
+      it(`${sells}, \`save\` ${how}: what was signed is held, and accepting again sends that one`, async (t) => {
+        const byCard = sells === "by-card";
+        const stop = new AbortController();
+        const stored = [];
+        let isBad = false;
+        const save = (record) => {
+          stored.push(record);
+          if (!isBad) return undefined;
+          isBad = false;
+          if (how.startsWith("fails")) throw new Error("the disk is full");
+          queueMicrotask(() => stop.abort(new Error("the caller stopped")));
+          return new Promise(() => {});
+        };
+        const all = await meet(t, { seller: { sells }, save });
+        const { h } = await all.buyer.ask(`${all.seller.url}/mpp`);
+        const pays = byCard ? (await all.buyer.accept(h)).prices[0].id : undefined;
+        isBad = true;
+        const before = all.sent.length;
+        await assert.rejects(all.buyer.accept(h, { pays, signal: stop.signal }), /the disk is full|the caller stopped/);
+        assert.equal(all.sent.length, before);
+        assert.deepEqual(all.buyer.record(h), stored.at(-1));
+        const counted = { ...all.count };
+        isBought(await all.buyer.accept(h, { pays }));
+        assert.deepEqual(all.count, counted);
+        const given = lcpBuyer(all.settings);
+        isBought(await given.accept(stored.findLast(({ sent }) => sent.at(-1)?.unanswered)));
+        assert.equal(all.count.TransferWithAuthorization + all.count.card, byCard ? 2 : 1);
+      });
+    }
+  }
+
   it("`save` fails: nothing is sent", async (t) => {
     const { seller, buyer } = await meet(t, {
       seller: { sells: "on-ledger" },
@@ -209,6 +381,20 @@ describe("paying on a public ledger", { concurrency: true, timeout: LIMIT }, () 
     const { h } = await buyer.ask(`${seller.url}/x402`);
     await assert.rejects(buyer.accept(h), /the disk is full/);
     assert.equal(seller.ledger.size, 0);
+  });
+
+  it("`save` fails, and then another price is named: the first is not sent as if it were that one", async (t) => {
+    let isFull = true;
+    const save = () => assert.ok(!isFull, "the disk is full");
+    const { seller, buyer } = await meet(t, { seller: { sells: "either" }, save });
+    const { h, prices } = await buyer.ask(`${seller.url}/mpp`);
+    const [price, agreement] = prices;
+    await assert.rejects(buyer.accept(h, { pays: price.id }), /the disk is full/);
+    isFull = false;
+    assert.match((await buyer.accept(h, { pays: agreement.id })).reason, /^nothing was sent: /);
+    assert.equal(seller.ledger.size, 0);
+    isBought(await buyer.accept(h, { pays: price.id }));
+    assert.equal(seller.ledger.size, 1);
   });
 
   it("a signer that signs with another key than its address: an error, and nothing sent", async (t) => {
@@ -266,7 +452,7 @@ describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
     assert.deepEqual([bought.reference, bought.paidIn, bought.agreedIn], ["charge-1", undefined, first.agreedIn]);
     // The card's request has not ended, and what was taken can not be taken again.
     assert.equal(bought.until, undefined);
-    assert.doesNotMatch(bought.next, /can still be used/);
+    saysNo(bought, "still-usable");
     assert.deepEqual(count, { TransferWithAuthorization: 1, PayUnderAgreement: 1, CollectAgain: 0, card: 1 });
     // Saved when something was signed, and again when the seller has answered.
     const told = saved.map((record) => [record.change, record.sent.at(-1).does, record.sent.at(-1).word]);
@@ -337,9 +523,11 @@ describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
   it("the answer is lost, and the same thing asked for again: it is listed, and one is charged", async (t) => {
     const { seller, buyer, h, pay, count } = await agreed(t);
     seller.plan = ["lost"];
-    is(await pay(sendings(1)), "still-working", undefined, "may-have-moved");
+    const lost = await pay(sendings(1));
+    is(lost, "still-working", undefined, "may-have-moved");
+    assert.ok(lost.until);
     const { unfinished } = await buyer.ask(`${seller.url}/mpp`);
-    assert.deepEqual(unfinished, [{ h, outcome: "still-working", money: "may-have-moved" }]);
+    assert.deepEqual(unfinished, [{ h, outcome: "still-working", money: "may-have-moved", until: lost.until }]);
     isBought(await buyer.continue(h));
     assert.deepEqual([seller.charges, count.card], [1, 1]);
   });
@@ -395,6 +583,17 @@ describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
     const record = JSON.parse(JSON.stringify(buyer.record(h)));
     isBought(await lcpBuyer(settings).accept(record, { pays }));
     assert.equal(count.TransferWithAuthorization, 1);
+  });
+
+  it("an amount that is no whole number in its one form is no price: `0500` is none, as on a ledger", async (t) => {
+    const answers = ({ pays }) => (pays ? asks(cardRequest({ amount: "0500" }), cardRequest()) : undefined);
+    const { seller, buyer } = await meet(t, { answers });
+    const { h } = await buyer.ask(`${seller.url}/mpp`);
+    const { prices } = await buyer.accept(h);
+    assert.deepEqual(
+      prices.map(({ amount }) => amount),
+      ["500"],
+    );
   });
 
   it("from the record saved before the agreement was sent: the prices are shown first", async (t) => {
@@ -475,6 +674,19 @@ describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
     assert.match(told.next, /asks for no payment that can be read here/);
   });
 
+  it("a signer that gives an empty signature for the card's payment: an error, and nothing sent", async (t) => {
+    // A seller may take a card's payment without a look at the header that puts it under the agreement.
+    const answers = ({ byCard }) => (byCard ? say("settled", 200, "the report") : undefined);
+    const { pay, sent, settings } = await agreed(t, { answers });
+    const before = sent.length;
+    for (const type of [undefined, "smart"]) {
+      const signer = { address: settings.signer.address, type, signTypedData: async () => "0x" };
+      await assert.rejects(pay({ signer }), { code: "bad-form" });
+    }
+    assert.equal(sent.length, before);
+    isBought(await pay());
+  });
+
   it("`card` gives a payment for another request, or none: an error, and nothing sent", async (t) => {
     const { seller, pay, settings } = await agreed(t);
     const other = await agreed(t);
@@ -495,5 +707,75 @@ describe("paying by card", { concurrency: true, timeout: LIMIT }, () => {
     assert.equal(asked.url, `${seller.url}/mpp`);
     assert.deepEqual([purchase.h, purchase.price.amount], [h, "500"]);
     assert.match(purchase.agreement.text, /One report/);
+  });
+});
+
+describe("what throws carries a word, as its `code`", { concurrency: true, timeout: LIMIT }, () => {
+  const onLedger = { sells: "on-ledger" };
+  /** A buyer that has asked, and the seller's offer as a record. */
+  const asked = async (t, options) => {
+    const all = await meet(t, { seller: onLedger, ...options });
+    return { ...all, ...(await all.buyer.ask(`${all.seller.url}/x402`)) };
+  };
+
+  it("`no-purchase`: there is none with that H, or nothing is signed for it", async (t) => {
+    const { buyer, h } = await asked(t);
+    await assert.rejects(buyer.accept(`0x${"0".repeat(64)}`), { code: "no-purchase" });
+    await assert.rejects(buyer.continue(h), { code: "no-purchase" });
+  });
+
+  it("`wrong-version`, `wrong-type`, `bad-form` and `disagree`: a record that this version cannot go by", async (t) => {
+    const { settings, record } = await asked(t);
+    const bytes = Buffer.from("Another text").toString("base64");
+    for (const [kept, code] of [
+      [{ ...record, version: 1 }, "wrong-version"],
+      [42, "wrong-type"],
+      [null, "wrong-type"],
+      [{ ...record, protocol: "another" }, "bad-form"],
+      [{ ...record, agreement: { ...record.agreement, bytes } }, "disagree"],
+    ]) {
+      await assert.rejects(lcpBuyer(settings).accept(kept), { code }, code);
+      assert.throws(() => lcpBuyer({ ...settings, records: [kept] }), { code }, code);
+    }
+  });
+
+  it("`wrong-signer`, `wrong-type` and `bad-form`: what a signer gives, on a ledger and by card", async (t) => {
+    const { buyer, h } = await asked(t);
+    const by = (gives) => ({ address: TOKEN, signTypedData: async () => gives });
+    const key = privateKeyToAccount(generatePrivateKey());
+    const other = { address: TOKEN, signTypedData: (typed) => key.signTypedData(typed) };
+    await assert.rejects(buyer.accept(h, { signer: other }), { code: "wrong-signer" });
+    const { pay } = await agreed(t);
+    for (const [gives, code] of [
+      [undefined, "wrong-type"],
+      ["0x", "bad-form"],
+      ["0xzz", "bad-form"],
+      ["5a", "bad-form"],
+      ["0x5", "bad-form"],
+    ]) {
+      await assert.rejects(buyer.accept(h, { signer: by(gives) }), { code }, `${gives}`);
+      await assert.rejects(pay({ signer: by(gives) }), { code }, `${gives}`);
+    }
+  });
+
+  it("`disagree`: a payment that `card` gave for another request", async (t) => {
+    const { pay } = await agreed(t);
+    const card = async () => encodeCredentialHeader({ challenge: decodeChallengeHeader(cardRequest()), payload: {} });
+    await assert.rejects(pay({ card }), { code: "disagree" });
+  });
+
+  it("`time-over` and `too-many-redirects`; and what others throw comes as it was thrown", async (t) => {
+    const { settings, h, record } = await asked(t);
+    const never = { address: TOKEN, signTypedData: () => new Promise(() => {}) };
+    await assert.rejects(lcpBuyer({ ...settings, signer: never, wait: { total: 0.05 } }).accept(record), {
+      code: "time-over",
+    });
+    const round = async () => say(undefined, 302, "", { location: "/again" });
+    await assert.rejects(lcpBuyer({ ...settings, fetch: round }).ask("http://seller.example"), {
+      code: "too-many-redirects",
+    });
+    const own = Object.assign(new Error("the disk is full"), { code: "ENOSPC" });
+    const full = lcpBuyer({ ...settings, records: [record], save: () => Promise.reject(own) });
+    await assert.rejects(full.accept(h), (error) => error === own);
   });
 });

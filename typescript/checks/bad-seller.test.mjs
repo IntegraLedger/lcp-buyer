@@ -6,9 +6,13 @@ import { once as event } from "node:events";
 import { describe, it } from "node:test";
 import { challengeFor, requestFor } from "@integraledger/lcp/pairings/mpp-charge-evm";
 import * as mpp from "@integraledger/lcp/protocols/mpp";
-import { readPaymentRequired } from "@integraledger/lcp/protocols/x402";
+import {
+  decodePaymentRequiredHeader,
+  encodePaymentRequiredHeader,
+  readPaymentRequired,
+} from "@integraledger/lcp/protocols/x402";
 import { knows, lcpBuyer, mpp as byMpp, readAnswer, standing } from "@integraledger/lcp-buyer";
-import { LIMIT, agreed, asks, cardRequest, is, isBought, lose, meet, once, say, sendings } from "./meet.mjs";
+import { LIMIT, agreed, asks, cardRequest, is, isBought, lose, meet, once, say, saysNo, sendings } from "./meet.mjs";
 import { NETWORK, TOKEN } from "./seller.mjs";
 
 const usdc = (amount) => ({
@@ -54,6 +58,22 @@ const sameSale = (amount, life = () => 60) => {
 const refusing = ({ headers }) => ({ ...Object.fromEntries(headers), "LCP-Outcome": "not-taken" });
 
 describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () => {
+  for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty", "", "eip155:", "x"]) {
+    it(`an offer for the network "${name}", beside a good one: it is none that can be paid, and the good one is`, async (t) => {
+      const answers = async ({ pays, agreement, go }) => {
+        if (pays || agreement) return undefined;
+        const { accepts, ...offer } = decodePaymentRequiredHeader((await go()).headers.get("PAYMENT-REQUIRED"));
+        const odd = encodePaymentRequiredHeader({ ...offer, accepts: [{ ...accepts[0], network: name }, ...accepts] });
+        return say(undefined, 402, {}, { "PAYMENT-REQUIRED": odd });
+      };
+      const { seller, buyer } = await meet(t, { seller: { sells: "on-ledger", on: ["evm", "stand-in"] }, answers });
+      const asked = await buyer.ask(`${seller.url}/x402`);
+      is(asked, "agreement-offered", "open", "not-moved");
+      assert.deepEqual(asked.prices.map(({ network }) => network).sort(), [NETWORK, "stand-in:test"].sort());
+      isBought(await buyer.accept(asked.h));
+    });
+  }
+
   it("an agreement alone that asks for 5 USDC is no agreement alone: nothing is signed", async (t) => {
     const { seller, buyer, count } = await meet(t, {
       answers: async ({ pays, agreement, go }) => {
@@ -90,7 +110,8 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
       is(await buyer.accept(h, { pays: "any" }), "stopped", undefined, "may-have-moved");
       assert.deepEqual([count.card, count.TransferWithAuthorization], [0, 1]);
       const { unfinished } = await buyer.ask(`${seller.url}/${protocol}`);
-      assert.deepEqual(unfinished, [{ h, outcome: "stopped", money: "may-have-moved" }]);
+      assert.ok(told.until);
+      assert.deepEqual(unfinished, [{ h, outcome: "stopped", money: "may-have-moved", until: told.until }]);
       // The seller says that it was not taken: the offer is open, on the ledger as it was.
       says = () => say("not-taken");
       is(await buyer.continue(h), "payment-not-accepted", "open", "not-taken");
@@ -181,6 +202,24 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     is(await buyer.accept(free), "bought", undefined, "not-moved");
   });
 
+  it("the answer to the agreement is lost, another process pays by card, and the seller says `settled`: the money moved", async (t) => {
+    let [lost, isPaid] = [true, false];
+    const answers = ({ pays, byCard }) => {
+      if (pays && lost) return lose();
+      return pays && !byCard && isPaid ? say("settled", 200, "the report") : undefined;
+    };
+    const { seller, buyer, settings } = await meet(t, { answers });
+    const { h } = await buyer.ask(`${seller.url}/mpp`);
+    is(await buyer.accept(h, sendings(1)), "still-working", undefined, "not-moved");
+    lost = false;
+    const other = lcpBuyer(settings);
+    const { prices } = await other.accept(buyer.record(h));
+    isBought(await other.accept(h, { pays: prices[0].id }));
+    isPaid = true;
+    isBought(await buyer.continue(h));
+    assert.equal(seller.charges, 1);
+  });
+
   it("an honest seller with no LCP-Outcome takes an agreement of nothing: nothing is bought by it", async (t) => {
     const { seller, buyer } = await meet(t, { seller: { sells: "by-card", words: false } });
     const { h } = await buyer.ask(`${seller.url}/x402`);
@@ -194,7 +233,7 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     const { h } = await buyer.ask(`${seller.url}/mpp`);
     const told = await buyer.accept(h, sendings(1));
     is(told, "still-working", undefined, "not-moved");
-    assert.doesNotMatch(told.next, /money/);
+    saysNo(told, "may-have-moved");
     assert.match(told.reason, /connection was lost/);
   });
 
@@ -228,6 +267,20 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     });
   }
 
+  it("bought, and the seller later says that the sale is over: no answer comes that was read already, for one call or for two", async (t) => {
+    let word;
+    const answers = ({ pays }) => (word && pays ? say(word, 409, { reason: "over" }) : undefined);
+    const { seller, buyer } = await meet(t, { seller: onLedger, answers });
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    const bought = await buyer.accept(h);
+    assert.equal(await bought.response.text(), "the report\n");
+    word = "ended";
+    for (const told of [await buyer.continue(h), ...(await Promise.all([buyer.continue(h), buyer.continue(h)]))]) {
+      isBought(told);
+      assert.deepEqual([told.goods, told.reason, told.response], ["not-given", "over", undefined]);
+    }
+  });
+
   it("bought, and collected again by a buyer that cannot prove its key: told once, and not for the whole wait", async (t) => {
     const stop = new AbortController();
     const answers = ({ pays }) => void (pays && seller.proofs > 3 && stop.abort());
@@ -238,6 +291,23 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     const told = await lcpBuyer({ ...settings, signer: other }).continue(buyer.record(h), { signal: stop.signal });
     isBought(told);
     assert.deepEqual([told.goods, told.reason, seller.proofs], ["not-given", "no proof", 2]);
+  });
+
+  it("bought, and collected again with a signer that makes no proof: its reason is told at once, and nothing goes again until one does", async (t) => {
+    const { seller, buyer, settings } = await meet(t, { seller: { ...onLedger, asksForProof: true } });
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    isBought(await buyer.accept(h));
+    const signTypedData = () => Promise.reject(new Error("the wallet said no"));
+    const other = lcpBuyer({ ...settings, signer: { ...settings.signer, signTypedData } });
+    // It would be stopped where it waits to send once more.
+    const { signal, wait } = sendings(1);
+    const told = await other.continue(buyer.record(h), { signal, wait });
+    isBought(told);
+    assert.deepEqual([told.goods, told.reason, signal.aborted], ["not-given", "no proof; the wallet said no", false]);
+    // The seller has asked, and heard no more: nothing is in doubt.
+    assert.deepEqual([seller.proofs, other.record(h).sent[0].unanswered], [1, false]);
+    // The same record, with a signer that proves.
+    assert.equal((await lcpBuyer(settings).continue(other.record(h))).goods, "here");
   });
 
   it("a payment on the ledger is refused: until when its signature can be used is said, and a new sale warned of", async (t) => {
@@ -319,6 +389,33 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     assert.equal(told.goods, "not-given");
   });
 
+  it("no LCP-Outcome: a receipt is read with whatever stands beside what it says of the payment", async (t) => {
+    const odd = [
+      ...[
+        '"at":1767052800123456789',
+        '"fee":0.10000000000000001',
+        '"change":-0',
+        '"note":"\\uffff"',
+        '"note":"\\ud800"',
+      ],
+      '"note":1,"note":2',
+    ];
+    for (const [protocol, name, said] of [
+      ["x402", "PAYMENT-RESPONSE", '"success":true,"transaction":"0x1","network":"eip155:84532"'],
+      ["mpp", "Payment-Receipt", '"status":"success","reference":"0x1"'],
+    ]) {
+      for (const more of odd) {
+        const receipt = Buffer.from(`{${said},"extensions":{${more}}}`).toString("base64url");
+        const answers = ({ pays }) => (pays ? say(undefined, 200, "the report", { [name]: receipt }) : undefined);
+        const { seller, buyer, sent } = await meet(t, { seller: onLedger, answers });
+        const { h } = await buyer.ask(`${seller.url}/${protocol}`);
+        const told = await buyer.accept(h, sendings(1));
+        isBought(told);
+        assert.deepEqual([told.goods, sent.filter(({ pays }) => pays).length], ["here", 1], more);
+      }
+    }
+  });
+
   it("a redirect with a receipt is given back as it is, and not followed", async (t) => {
     const location = "https://files.example/report";
     const answers = ({ pays }) => (pays ? say("settled", 303, "", { location }) : undefined);
@@ -328,6 +425,40 @@ describe("what is told of the money", { concurrency: true, timeout: LIMIT }, () 
     isBought(told);
     assert.deepEqual([told.goods, told.response.headers.get("location")], ["here", location]);
     assert.ok(!sent.some(({ url }) => url === location));
+  });
+
+  it("a redirect from https to http is not followed, so that no payment goes in the clear; any other is", async (t) => {
+    const { seller, settings } = await meet(t, { seller: onLedger });
+    for (const [asked, location, follows] of [
+      ["https://shop.example/buy", "http://shop.example/x402", false],
+      ["https://shop.example/buy", "https://shop.example/x402", true],
+      ["https://shop.example/buy", "//other.example/x402", true],
+      ["http://shop.example/buy", "http://shop.example/x402", true],
+    ]) {
+      const sent = [];
+      const fetching = (url, init) => {
+        if (String(url).includes("/agreements/")) return fetch(url, init);
+        sent.push(String(url));
+        const leads = String(url) === asked;
+        return leads ? say(undefined, 302, "", { location }) : fetch(`${seller.url}/x402`, init);
+      };
+      const buyer = lcpBuyer({ ...settings, fetch: fetching });
+      const told = await buyer.ask(asked);
+      if (follows) {
+        isBought(await buyer.accept(told.h));
+        assert.equal(sent.at(-1), new URL(location, asked).href);
+      } else {
+        is(told, "seller-declined", undefined, "not-moved");
+        assert.equal(
+          told.reason,
+          `the seller redirects to ${location}, and a redirect from https to http is not followed`,
+        );
+        assert.deepEqual(sent, [asked]);
+      }
+    }
+    const choices = async () => say(undefined, 300, "", { location: "https://shop.example/x402" });
+    const { reason } = await lcpBuyer({ ...settings, fetch: choices }).ask("https://shop.example/buy");
+    assert.equal(reason, "the seller answered 300");
   });
 
   it("the seller's own server refuses: its answer is given back whole, and its reason", async (t) => {
@@ -519,6 +650,39 @@ describe("what is paid was shown", { concurrency: true, timeout: LIMIT }, () => 
     assert.ok(lives[0] <= 60 && lives[1] <= 60 && lives[2] <= 90, `${lives}`);
   });
 
+  for (const protocol of ["x402", "mpp"]) {
+    it(`${protocol}: the developer's own \`choose\` throws at the seller's answer: told as if it chose none, and not thrown`, async (t) => {
+      const choose = ([first]) => (first.amount === "10000" ? first : assert.fail("no rule for this price"));
+      const { seller, buyer, signed, saved } = await meet(t, { seller: { ...onLedger, funded: false }, choose });
+      const { h } = await buyer.ask(`${seller.url}/${protocol}`);
+      seller.units = "20000";
+      const told = await buyer.accept(h);
+      is(told, "payment-not-accepted", "open", "not-taken");
+      assert.match(told.reason, /funds; `choose` threw at the prices in the seller's answer: no rule for this price$/);
+      assert.deepEqual([told.prices, saved.at(-1).sent[0].word], [[], "not-taken"]);
+      // Nothing more is signed until there is a price again.
+      const again = await buyer.accept(h);
+      assert.deepEqual([again.outcome, again.prices, signed.length], ["payment-not-accepted", [], 1]);
+    });
+  }
+
+  it("`choose` throws once at a price that it takes later: asked for again, the price is there and is paid", async (t) => {
+    let isDown = false;
+    const choose = ([first]) => (isDown ? assert.fail("no answer from the rule's own server") : first);
+    const { seller, buyer, signed } = await meet(t, {
+      seller: { ...onLedger, funded: false },
+      answers: sameSale(() => "10000"),
+      choose,
+    });
+    const { h } = await buyer.ask(`${seller.url}/x402`);
+    isDown = true;
+    is(await buyer.accept(h), "payment-not-accepted", "open", "not-taken");
+    [isDown, seller.funded] = [false, true];
+    assert.equal((await buyer.ask(`${seller.url}/x402`)).price.amount, "10000");
+    isBought(await buyer.accept(h));
+    assert.equal(signed.length, 2);
+  });
+
   it("a price that goes away, and comes back for ten years: a signature for as long as was shown and signed before", async (t) => {
     const lives = [
       ["20000", 60],
@@ -592,7 +756,8 @@ describe("what is paid was shown", { concurrency: true, timeout: LIMIT }, () => 
         const clock = () => now + (ahead + late) * 1000;
         const { seller, buyer, signed } = await meet(t, { seller: onLedger, clock });
         const { h, price } = await buyer.ask(`${seller.url}/${protocol}`);
-        assert.ok(price.seconds > 55 && price.seconds <= 60, `${price.seconds}`);
+        // An answer says the time to the second, so a minute can be one more.
+        assert.ok(price.seconds > 55 && price.seconds <= 61, `${price.seconds}`);
         late = 3600;
         isBought(await buyer.accept(h));
         assert.equal(Number(signed[0].message.validBefore), Math.floor(clock() / 1000) + price.seconds);
@@ -761,11 +926,124 @@ describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {
     const { seller, buyer, signed, sent } = await meet(t, { seller: { ...onLedger, funded: false }, answers });
     const first = await buyer.ask(`${seller.url}/x402`);
     is(await buyer.accept(first.h), "payment-not-accepted", "open", "not-taken");
-    const other = await buyer.ask(`${seller.url}/x402?from=another`);
-    assert.deepEqual([other.h, other.price.to, other.answeredBy], [first.h, first.price.to, `${seller.url}/x402`]);
+    is(await buyer.ask(`${seller.url}/x402?from=another`), "agreement-unavailable", undefined, "not-moved");
     seller.funded = true;
     isBought(await buyer.accept(first.h));
     assert.deepEqual([signed.at(-1).message.to, sent.at(-1).url], [first.price.to, `${seller.url}/x402`]);
+  });
+
+  /** One agreement for all that the seller sells: `?dear` costs 900000 and `?cheap` 20000, and both have one H. */
+  const oneAgreement = async (t, protocol, { sells = "on-ledger", funded = true, ...options } = {}) => {
+    const all = await meet(t, { seller: { sells, funded, isOneSale: true }, ...options });
+    const ask = (what, by = all.buyer) => {
+      all.seller.units = what === "dear" ? "900000" : "20000";
+      return by.ask(`${all.seller.url}/${protocol}?${what}`);
+    };
+    return { ...all, ask };
+  };
+  /** What was paid for on the ledger, and how much was signed for. */
+  const paid = ({ sent, signed }) => [
+    sent.filter(({ pays, byCard }) => pays && !byCard).map(({ url }) => url.split("?")[1]),
+    signed.filter(({ message }) => message.value !== undefined).map(({ message }) => Number(message.value)),
+  ];
+  /** `ask` gives nothing that could be accepted, and says for what the agreement stands. */
+  const isNotOffered = (told, first) => {
+    is(told, "agreement-unavailable", undefined, "not-moved");
+    assert.deepEqual(Object.keys(told).sort(), ["money", "next", "outcome", "reason", "unfinished"]);
+    assert.ok(told.reason.includes(`the one that it gave for GET ${first.answeredBy}, where the method`), told.reason);
+    assert.ok(!JSON.stringify(told).includes(first.h));
+  };
+
+  for (const protocol of ["x402", "mpp"]) {
+    for (const [one, other, price] of [
+      ["dear", "cheap", 900000],
+      ["cheap", "dear", 20000],
+    ]) {
+      it(`${protocol}, one H for two things, the ${one} one first: the other is not offered, and the first is bought as shown`, async (t) => {
+        for (const by of [({ h }) => [h], ({ h, price }) => [h, { pays: price.id }], ({ record }) => [record]]) {
+          const all = await oneAgreement(t, protocol);
+          const first = await all.ask(one);
+          assert.equal(first.record.protocol, protocol);
+          isNotOffered(await all.ask(other), first);
+          assert.deepEqual([paid(all), all.saved], [[[], []], []]);
+          isBought(await all.buyer.accept(...by(first)));
+          assert.deepEqual(paid(all), [[one], [price]]);
+        }
+      });
+    }
+
+    it(`${protocol}, one H for two things: asked for both at once, one alone is offered`, async (t) => {
+      const { seller, buyer } = await oneAgreement(t, protocol);
+      const both = await Promise.all(["dear", "cheap"].map((what) => buyer.ask(`${seller.url}/${protocol}?${what}`)));
+      assert.deepEqual(both.map(({ outcome }) => outcome).sort(), ["agreement-offered", "agreement-unavailable"]);
+    });
+
+    it(`${protocol}, one H for two things, and the first is dropped: the second is offered and bought as itself`, async (t) => {
+      const all = await oneAgreement(t, protocol);
+      all.buyer.forget((await all.ask("dear")).h);
+      isBought(await all.buyer.accept((await all.ask("cheap")).h));
+      assert.deepEqual(paid(all), [["cheap"], [20000]]);
+    });
+
+    it(`${protocol}, one H for two things, and the first has begun: the other is offered in no state of it`, async (t) => {
+      let lost = false;
+      const answers = ({ pays }) => (pays && lost ? lose() : undefined);
+      const all = await oneAgreement(t, protocol, { funded: false, answers });
+      const first = await all.ask("dear");
+      is(await all.buyer.accept(first.h), "payment-not-accepted", "open", "not-taken");
+      isNotOffered(await all.ask("cheap"), first);
+      lost = true;
+      is(await all.buyer.continue(first.h, sendings(1)), "still-working", undefined, "may-have-moved");
+      isNotOffered(await all.ask("cheap"), first);
+      [lost, all.seller.funded] = [false, true];
+      isBought(await all.buyer.continue(first.h));
+      isNotOffered(await all.ask("cheap"), first);
+      assert.equal(paid(all)[1].length, 1);
+    });
+  }
+
+  it("one H for two things, and the first is agreed to: its card is asked of nobody who asked for the other", async (t) => {
+    const all = await oneAgreement(t, "mpp", { sells: "by-card" });
+    const first = await all.ask("dear");
+    const { prices } = await all.buyer.accept(first.h);
+    isNotOffered(await all.ask("cheap"), first);
+    isBought(await all.buyer.accept(first.h, { pays: prices[0].id }));
+    assert.equal(all.seller.charges, 1);
+  });
+
+  it("one H for the same form asked twice, whose bytes are new each time: not offered, until the first is dropped", async (t) => {
+    const all = await oneAgreement(t, "x402");
+    const ask = () => {
+      const body = new FormData();
+      body.set("report", "one");
+      return all.buyer.ask(`${all.seller.url}/x402`, { method: "POST", body });
+    };
+    const { h } = await ask();
+    is(await ask(), "agreement-unavailable", undefined, "not-moved");
+    all.buyer.forget(h);
+    is(await ask(), "agreement-offered", "open", "not-moved");
+  });
+
+  it("one H for two things, and another process gives the record of the second: an error, and H pays for the first", async (t) => {
+    const all = await oneAgreement(t, "x402");
+    const first = await all.ask("cheap");
+    const { record } = await all.ask("dear", lcpBuyer(all.settings));
+    await assert.rejects(all.buyer.continue(record), { code: "disagree" });
+    await assert.rejects(all.buyer.accept(record), { code: "disagree" });
+    isBought(await all.buyer.accept(first.h));
+    assert.deepEqual(paid(all), [["cheap"], [20000]]);
+  });
+
+  it("one H for two things, each paid by a process of its own, and both answers lost: neither goes to the other's address", async (t) => {
+    let lost = true;
+    const all = await oneAgreement(t, "x402", { answers: ({ pays }) => (pays && lost ? lose() : undefined) });
+    const other = lcpBuyer(all.settings);
+    const { h } = await all.ask("cheap");
+    await all.ask("dear", other);
+    for (const one of [all.buyer, other]) await one.accept(h, sendings(1));
+    lost = false;
+    await assert.rejects(all.buyer.continue(other.record(h)), { code: "disagree" });
+    assert.deepEqual(paid(all)[0], ["cheap", "dear"]);
   });
 
   it("refused, and offered again at another price from an address that is new at each asking: that price is paid, there", async (t) => {
@@ -843,6 +1121,20 @@ describe("what is remembered", { concurrency: true, timeout: LIMIT }, () => {
     assert.deepEqual([again.h, again.price.id], [record.h, record.price]);
     isBought(await buyer.accept(h));
   });
+
+  for (const lives of [
+    [60, 300],
+    [300, 60],
+  ]) {
+    it(`one price listed twice, to live for ${lives.join(" and for ")} seconds: the offer's own record is taken back`, async (t) => {
+      const answers = offering((offer) => {
+        offer.accepts = lives.map((maxTimeoutSeconds) => ({ ...offer.accepts[0], maxTimeoutSeconds }));
+      });
+      const { seller, buyer, settings } = await meet(t, { seller: onLedger, answers });
+      const { record } = await buyer.ask(`${seller.url}/x402`);
+      isBought(await lcpBuyer(settings).accept(record));
+    });
+  }
 
   it("the agreement of a purchase that stands is offered again: `ask` shows what `accept` would take", async (t) => {
     let offer;
@@ -965,7 +1257,9 @@ describe("what never answers", { concurrency: true, timeout: LIMIT }, () => {
     const slowly = lcpBuyer({ ...settings, fetch: globalThis.fetch, wait: { total: 0.3 } });
     await slowly.ask(`${drip.url}/500`).catch(({ message }) => assert.match(message, /is over/));
     const endless = { method: "POST", body: new ReadableStream(), duplex: "half" };
-    await assert.rejects(slowly.ask(`${drip.url}/200`, endless), /is over/);
+    // Some browsers take no stream as a body, and write its name as text.
+    const isTaken = !new Request(drip.url, { ...endless, body: new ReadableStream() }).headers.has("Content-Type");
+    if (isTaken) await assert.rejects(slowly.ask(`${drip.url}/200`, endless), /is over/);
   });
 });
 
@@ -976,7 +1270,7 @@ describe("what a buyer or a developer has to be told", { concurrency: true, time
     const byMpp = await buyer.ask(`${seller.url}/mpp`, own);
     assert.match(byMpp.next, /login of its own in `Authorization`, and the payment would go in its place/);
     const byX402 = await buyer.ask(`${seller.url}/x402`, own);
-    assert.doesNotMatch(byX402.next, /login/);
+    saysNo(byX402, "login-replaced");
   });
 
   it("a seller's clock of the year 2099 makes no proof for that year", async (t) => {

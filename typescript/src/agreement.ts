@@ -1,6 +1,8 @@
+// The agreement itself: fetched from the seller's link, and held to H before anybody reads it.
 import { hashAtr, hashesEqual, writeHashHex } from "@integraledger/lcp-core";
-import { messageOf, readAtMost, type Fetch } from "./http.js";
+import { readAtMost, type Fetch } from "./http.js";
 import type { Agreement } from "./types.js";
+import { messageOf } from "./values.js";
 
 export interface FetchAgreementOptions {
   fetch?: Fetch;

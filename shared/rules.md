@@ -11,13 +11,15 @@ that exact document.
 4. Every new offer is a new agreement with its own H, even when the words look the same. Accepting one does not accept
    another.
 5. If the hash does not match, the agreement is not the one offered. Do not accept it, and tell your owner.
-6. A seller may ask for the agreement first and for the payment after it. Then agreeing pays nothing, and binds the buyer.
+6. A seller may ask for the agreement first and for the payment after it. Then agreeing pays no price, and binds the buyer.
+   On some ledgers it moves a small amount, which the answer names.
    Compare the prices with the agreement. You pay one by accepting again and naming its id.
 7. A price can be a single payment or one that repeats: read its `intent` and its `request`.
 8. If a payment was not taken and the offer is still open, the same agreement can be accepted again. Continuing it sends that
    same payment once more, which can pay it.
 9. If a purchase is not finished, continue that purchase. Asking again starts another one, which can pay twice. `unfinished`
-   names what is not finished, and does not name what you have bought already.
+   names what is not finished, and what you signed that can still be taken: wait until its `until` before you accept another
+   agreement for the same thing. What you have bought already it does not name, unless such a payment is left.
 10. If a purchase has stopped, paying again can pay twice. Contact the seller and give it H.
 
 Every answer says what happened (`outcome`), what is known of the money (`money`), and what can be done next (`next`). What it

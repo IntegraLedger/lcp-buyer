@@ -1,7 +1,7 @@
 // A buyer that meets a stand-in seller: what is signed, what the card is asked for and what is sent are counted, for the counts
 // are what a buyer's money rests on. `answers` may answer in the seller's place: that is a seller that lies, or one that breaks.
 import assert from "node:assert/strict";
-import { lcpBuyer } from "@integraledger/lcp-buyer";
+import { TABLE, lcpBuyer } from "@integraledger/lcp-buyer";
 import {
   HEADERS,
   decodeChallengeHeader,
@@ -10,9 +10,10 @@ import {
   encodeRequest,
 } from "@integraledger/lcp/protocols/mpp";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { LEDGERS } from "./ledgers.mjs";
 import { openSeller } from "./seller.mjs";
 
-export async function meet(t, { seller: selling, answers, ...options } = {}) {
+export async function meet(t, { seller: selling, answers, own, ...options } = {}) {
   const seller = await openSeller(selling);
   t.after(seller.close);
   const count = { TransferWithAuthorization: 0, PayUnderAgreement: 0, CollectAgain: 0, card: 0 };
@@ -26,6 +27,13 @@ export async function meet(t, { seller: selling, answers, ...options } = {}) {
       return key.signTypedData(typed);
     },
   };
+  // The buyer's accounts on the other ledgers that the seller is paid on, and what their settings were asked for. `own` changes them.
+  const asked = { facts: 0, act: 0, text: 0 };
+  const others = (selling?.on ?? []).filter((one) => one !== "evm");
+  const { facts, sign, ...more } = own ?? {};
+  const ledgers = Object.fromEntries(
+    others.map((one) => [LEDGERS[one].network, LEDGERS[one].open({ ...more, standIn: { facts, sign } }, asked)]),
+  );
   const card = async (asked) => {
     const challenge = decodeChallengeHeader(asked.headers.get(HEADERS.challenge));
     return encodeCredentialHeader({ challenge, payload: { spt: `token-${++count.card}` } });
@@ -44,6 +52,7 @@ export async function meet(t, { seller: selling, answers, ...options } = {}) {
   const saved = [];
   const settings = {
     signer,
+    ...(others.length > 0 ? { ledgers } : {}),
     card,
     allowHttp: true,
     fetch: fetching,
@@ -51,7 +60,7 @@ export async function meet(t, { seller: selling, answers, ...options } = {}) {
     save: (one) => void saved.push(one),
     ...options,
   };
-  return { seller, count, signer, signed, sent, saved, settings, buyer: lcpBuyer(settings) };
+  return { seller, count, asked, signer, signed, sent, saved, settings, buyer: lcpBuyer(settings) };
 }
 
 /** The same, with an agreement by MPP accepted once. `pay` accepts again, for the first price that was shown. */
@@ -65,6 +74,11 @@ export async function agreed(t, options) {
 }
 
 export const is = ({ outcome, offer, money }, ...expected) => assert.deepEqual([outcome, offer, money], expected);
+/** Its `next` does not have a sentence, which is named as in the shared table: by its words it would not be found once they change. */
+export const saysNo = ({ next }, sentence) => {
+  const [begins] = TABLE.sentences[sentence].split("{");
+  assert.ok(begins.length > 10 && !next.includes(begins), `it says \`${sentence}\`: ${next}`);
+};
 export const isBought = (told) => is(told, "bought", undefined, "moved");
 
 /** No check hangs for longer than this, in milliseconds. It is a limit for a fault, and nothing is measured by it. */

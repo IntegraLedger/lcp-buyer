@@ -1,0 +1,27 @@
+name: Node.js
+description: Fetches the Node.js that this repository runs on, checks it against its SHA-256 and puts it first on PATH.
+
+inputs:
+  floor:
+    description: Fetch the oldest Node.js that the package's engines allow, which .node-version-floor names, in its place.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        FLOOR: ${{ inputs.floor }}
+      run: |
+        set -eu
+        if [ "$FLOOR" = true ]; then
+          version=24.22.1 sha256=6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6
+        else
+          version=26.15.0 sha256=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
+        fi
+        file="node-v$version-linux-x64.tar.xz"
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$file" "https://nodejs.org/dist/v$version/$file"
+        echo "$sha256  $RUNNER_TEMP/$file" | sha256sum -c -
+        mkdir "$RUNNER_TEMP/node-$version"
+        tar -xJf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/node-$version" --strip-components=1
+        echo "$RUNNER_TEMP/node-$version/bin" >> "$GITHUB_PATH"

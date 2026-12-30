@@ -1,0 +1,61 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: $/.github/actions/node
+      - name: The run's ref is the annotated tag of the package's version, v<version>, and its commit is on main
+        run: |
+          set -eu
+          version=$(node -p 'require("./typescript/package.json").version')
+          tag="v$version"
+          if [ "$GITHUB_REF" != "refs/tags/$tag" ]; then
+            echo "a release runs from the tag $tag, the package's version; this run's ref is $GITHUB_REF"
+            exit 1
+          fi
+          if [ "$(git cat-file -t "$GITHUB_REF")" != tag ]; then
+            echo "the tag $tag is not an annotated tag; a release is tagged with git tag -a"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "the tag $tag names $GITHUB_SHA, which is not a commit on main"
+            exit 1
+          fi
+          echo "the annotated tag $tag names $GITHUB_SHA, a commit on main"
+
+  # Every check, on the commit that is released. It packs what is published, tests those files and hands them on.
+  ci:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  stage:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: $/.github/actions/node
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tarball
+          path: pack/
+      - name: Stage the tarball that was tested on npm, where a maintainer approves it
+        run: npm stage publish ./pack/*.tgz

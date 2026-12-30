@@ -1,5 +1,6 @@
-// One end for a whole call: how long it may take in all, and the caller's own signal. Everything that is waited for is held
-// against it: the seller, the signer, the card's client and `save`.
+// One end for a whole call: how long it may take in all, and the caller's own signal. Everything that is waited for
+// is held against it: the seller, the signer, the card's client and `save`.
+import { failed } from "./errors.js";
 
 /** How long to wait for an outcome in all, and how often to send the same payment again, in seconds. */
 export interface Wait {
@@ -29,12 +30,12 @@ export class End {
   }
 
   #why(): unknown {
-    return this.#signal?.aborted ? this.#signal.reason : new Error("the time this agent waits is over");
+    return this.#signal?.aborted ? this.#signal.reason : failed("time-over", "the time this agent waits is over");
   }
 
   /**
-   * Begins something unless the end is reached, and waits for it no longer than that. The signal it is given ends with the
-   * wait, and not later: what was given back, such as an answer whose body is still to be read, goes on.
+   * Begins something unless the end is reached, and waits for it no longer than that. The signal it is given ends
+   * with the wait, and not later: what was given back, such as an answer whose body is still to be read, goes on.
    */
   async within<T>(begin: (signal: AbortSignal) => T | Promise<T>): Promise<T> {
     if (this.reached) throw this.#why();
@@ -59,7 +60,7 @@ export class End {
 
   /** Waits so many seconds, or until the end. */
   async sleep(seconds: number): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const slept = () => new Promise<void>((resolve) => void (timer = setTimeout(resolve, seconds * 1000)));
     await this.within(slept).catch(() => {});
     clearTimeout(timer);

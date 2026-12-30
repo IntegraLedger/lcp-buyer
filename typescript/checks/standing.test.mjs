@@ -2,9 +2,12 @@
 // functions that make them in a purchase, so that what a crash or a lost answer leaves behind is there too.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TABLE, standing } from "@integraledger/lcp-buyer";
+import { TABLE, knows, standing } from "@integraledger/lcp-buyer";
 import { answeredNow, sentAgain, signedNow } from "../dist/record.js";
 import { fateOf, toSendAgain } from "../dist/standing.js";
+import { recordIn } from "../dist/reading.js";
+import { LIMIT, meet } from "./meet.mjs";
+import { TOKEN } from "./seller.mjs";
 
 const WORDS = Object.keys(TABLE.payment);
 const NOW = Date.parse("2026-12-23T00:00:00Z");
@@ -134,6 +137,16 @@ describe("how a purchase stands", () => {
       return said?.word !== "settled" || !paid || !owed || money === "moved";
     },
   );
+  it("`settled`, said of an agreement whose answer was lost, or said to wait: the money moved. Said at once, it is as it was", () => {
+    const agrees = sign(start, "agrees", AGREEMENT);
+    const again = (record) => answeredNow(sentAgain(record, 0), 0, { word: "settled" });
+    const atOnce = answeredNow(agrees, 0, { word: "settled" });
+    const waited = again(answeredNow(agrees, 0, { word: "still-working" }));
+    assert.deepEqual(
+      [again(agrees), waited, atOnce, again(atOnce)].map((one) => at(one).money),
+      ["moved", "moved", "not-moved", "not-moved"],
+    );
+  });
   holds("a payment whose last sending had no answer is in doubt, unless it was taken before", ({ sent }) =>
     sent.every((one) => one.does === "agrees" || !one.unanswered || fateOf(one) !== "refused"),
   );
@@ -192,5 +205,104 @@ describe("how a purchase stands", () => {
 
   it("a developer's own words", () => {
     assert.match(standing(start, { now: NOW, words: { "agreement-offered": "Ask Ada." } }).next, /^Ask Ada\./);
+  });
+});
+
+describe("a record that comes from elsewhere", { concurrency: true, timeout: LIMIT }, () => {
+  /** Records as a purchase leaves them: offered, refused, bought; agreed and its card asked for, and paid by it. */
+  const real = async (t) => {
+    const found = [];
+    for (const [sells, protocol] of [
+      ["on-ledger", "x402"],
+      ["either", "mpp"],
+      ["by-card", "mpp"],
+    ]) {
+      const { seller, buyer } = await meet(t, { seller: { sells, funded: sells !== "on-ledger" } });
+      const { h, record } = await buyer.ask(`${seller.url}/${protocol}`, { method: "POST", body: "one" });
+      const { prices } = await buyer.accept(h);
+      found.push(record, buyer.record(h));
+      seller.funded = true;
+      await buyer.accept(h, { pays: prices?.[0]?.id });
+      found.push(buyer.record(h));
+    }
+    return found;
+  };
+  const JUNK = [null, true, -1, 1.5, 1e300, "", "constructor", "0x", [], [null], {}, { toString: 0 }];
+  /** The value with junk in each of its places, one after the other, and with each of its members left out. */
+  function* spoiled(value) {
+    yield* JUNK;
+    if (typeof value !== "object" || value === null) return;
+    for (const name of Object.keys(value)) {
+      const { [name]: _, ...rest } = value;
+      yield Array.isArray(value) ? value.toSpliced(Number(name), 1) : rest;
+      for (const other of spoiled(value[name])) {
+        yield Array.isArray(value) ? value.with(Number(name), other) : { ...value, [name]: other };
+      }
+    }
+  }
+
+  it("is taken where it is whole, and with junk in any place of it is refused by a word, or is still one to go by", async (t) => {
+    let [taken, refused] = [0, 0];
+    for (const record of await real(t)) {
+      assert.deepEqual(recordIn(record), record);
+      for (const made of spoiled(record)) {
+        let kept;
+        try {
+          kept = recordIn(made);
+        } catch (error) {
+          assert.equal(typeof error.code, "string", `${error} for ${JSON.stringify(made).slice(0, 200)}`);
+          refused++;
+          continue;
+        }
+        taken++;
+        standing(kept, { now: NOW });
+        toSendAgain(kept);
+        assert.ok(knows(kept, kept));
+      }
+    }
+    assert.ok(taken > 1000 && refused > 5000, `${taken} taken, ${refused} refused`);
+  });
+
+  it("whose price is not the one that its own offer asks: refused, and nothing is signed", async (t) => {
+    for (const record of await real(t)) {
+      for (const change of [
+        { amount: "1" },
+        { to: TOKEN },
+        { currency: "eur" },
+        { network: "eip155:1" },
+        { id: "another" },
+      ]) {
+        const prices = [{ ...record.prices[0], ...change }];
+        assert.throws(() => recordIn({ ...record, prices }), { code: "disagree" }, JSON.stringify(change));
+      }
+      if (record.asks !== undefined) continue;
+      const longer = [{ ...record.prices[0], seconds: 1e9 }];
+      assert.throws(() => recordIn({ ...record, prices: longer }), { code: "disagree" });
+    }
+  });
+
+  it("whose price has a note of the developer's, or other words: the seller's own price stands in its place", async (t) => {
+    for (const record of await real(t)) {
+      const prices = record.prices.map((price) => ({ ...price, note: "mine", text: "0.000001 USDC" }));
+      assert.deepEqual(recordIn({ ...record, prices }), record);
+    }
+  });
+
+  it("says which place of it is wrong: what is absent or of another type, and what is not in its form", async (t) => {
+    const [, record] = await real(t);
+    const [sent] = record.sent;
+    for (const [change, code, place] of [
+      [{ change: "1" }, "wrong-type", /`change`/],
+      [{ change: 1.5 }, "bad-form", /`change`/],
+      [{ sent: [{ ...sent, does: "gives" }] }, "bad-form", /`sent\[0\]\.does`/],
+      [{ sent: [{ ...sent, signer: undefined }] }, "wrong-type", /`sent\[0\]\.signer`/],
+      [{ said: { word: "a later word" } }, "bad-form", /`said\.word`/],
+      [{ request: { ...record.request, headers: [["a"]] } }, "wrong-type", /`request\.headers\[0\]/],
+      [{ request: { ...record.request, url: "nowhere" } }, "bad-form", /`request\.url`/],
+      [{ request: { ...record.request, body: "*" } }, "bad-form", /`request\.body`/],
+      [{ offer: {} }, "bad-form", /`offer`/],
+    ]) {
+      assert.throws(() => recordIn({ ...record, ...change }), { code, message: place }, JSON.stringify(change));
+    }
   });
 });
